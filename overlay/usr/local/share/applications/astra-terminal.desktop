@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Astra Terminal
+Name[tr]=Astra Terminal
+Exec=astra-terminal
+Icon=utilities-terminal
+Terminal=false
+Categories=System;TerminalEmulator;

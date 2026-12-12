@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+test -r /run/live/medium/live/zz-astra.squashfs
+exec /usr/bin/calamares-install-debian

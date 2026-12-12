@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Install AstraOS (offline)
+Name[tr]=AstraOS’u Kur (çevrimdışı)
+Comment=Install AstraOS from this live session
+Comment[tr]=AstraOS’u bu canlı oturumdan kur
+Exec=/usr/local/bin/astra-install
+TryExec=/usr/local/bin/astra-install
+Icon=astra-symbol
+Terminal=false
+StartupNotify=true
+StartupWMClass=calamares
+Categories=System;

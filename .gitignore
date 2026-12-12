@@ -1,0 +1,7 @@
+/build/*
+!/build/AstraOS.iso.sha256
+/runs/
+__pycache__/
+*.pyc
+*.qcow2
+*.iso

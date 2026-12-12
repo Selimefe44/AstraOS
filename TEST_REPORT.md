@@ -1,0 +1,83 @@
+# AstraOS 0.1 doğrulama raporu
+
+Testler izole bulutta yapıldı. KVM erişimi yoktu. Sistem testleri QEMU 10 TCG altında, bileşen testleri ise ayrı Xvfb ve D-Bus oturumlarında yapıldı. Fiziksel disk veya USB aygıtı konuklara bağlanmadı.
+
+## Derleme doğrulaması
+
+| Sürüm | SHA-256 |
+| --- | --- |
+| İlk deney | 6ffcecbd52c97203ec48ddab1146d605b01bcd7e4c186e4dac25e25c739f0f55 |
+| Kurulum deneyi | b70b54d88c8435aaa798093f5ffe1cf0190644bed40d75ce950f097c7373305e |
+| Teslim kalıbı | a80a198ef7fbd4e3cbe55276b9c2b239cc0c8abe21760fc3f1a1a1e8937f321e |
+
+İlk deneyden sonra dil tercihinin sonraki oturuma aktarılması, menü simgesi, Firefox başlatma komutu, asistan renkleri ve kapanışta medya istemi düzenlendi. Son kalıp üzerinde `python3 tests/check-image.py build/AstraOS.iso` geçti. 154 normal dosya, dizin izinleri, simgesel bağlantılar, iki El Torito girdisi, açılış seçenekleri ve güncellenen dosyaların özetleri kontrol edildi.
+
+## İlk deney • 2 çekirdek, 4 GiB, SeaBIOS
+
+- Live Mode, açılış animasyonu, LightDM otomatik oturumu, Astra görev çubuğu ve Ctrl + Alt + T ile terminal çalıştı. [Açılış](docs/screenshots/bios-splash.png) · [Masaüstü](docs/screenshots/bios-screen3.png)
+- Görev çubuğu ve masaüstü sağ tık menüsünün ilk satırı Ask ChatGPT panelini açtı. [Düğme](docs/screenshots/bios-ask1.png) · [Menü](docs/screenshots/bios-ctx2.png) · [Sonuç](docs/screenshots/bios-ask2.png)
+- Terminalde astra.txt oluşturuldu. Thunar sağ tık eylemi aynı pencerede önizlemeyi dosya adı ve 8 baytlık boyutla güncelledi. [Dosya menüsü](docs/screenshots/bios-file-ctx.png) · [Önizleme](docs/screenshots/bios-file-done.png)
+- Ethernet DHCP, varsayılan ağ geçidine ping ve deb.debian.org için DNS çözümlemesi başarılıydı. Konukta dış HTTPS isteği ağ erişim hatası verdi. [Ağ ve hizmetler](docs/screenshots/bios-qa3.png) · [Ping ve DNS](docs/screenshots/bios-ctx2.png)
+- systemctl poweroff ile kapanış başladı. Medya istemi aşamasında Enter gönderildikten sonra QEMU işlemi sonlandı.
+
+## Bileşen testleri
+
+- Xvfb, Xfwm4 ve D-Bus ile başlatıcı, ayarlar, görev listesinde değişiklikler, çalışma alanı değiştirme, bildirim gönderme ve silme, Türkçe etiketler, koyu tema ve azaltılmış hareket denendi. [Test betiği](tests/shelf-smoke.py)
+- Son kaynaklarda ASTRA_TEST_VTE=1 ile tests/test-ask.py tekrar geçti. Editör, not ve terminal seçimleri tek bir panelde gösterildi. Onay öncesi pano aynı kaldı. Onaydan sonra metin kopyalandı. Dosya içeriği isteme eklenmedi. Tarayıcı çağrısının sabit adresi yakalanarak denetlendi. Yapay menü tetikleyicisinde GTK olay uyarısı verdi. [Panel](docs/screenshots/ask-panel-xvfb.png)
+- Resmî giriş URL’si bulut istemcisinden HTTP 200 verdi. Gerçek bir hesapla giriş ve mesaj gönderimi denenmedi. [Güvenlik](docs/SECURITY.md)
+
+## Görsel karşılaştırma
+
+İncelenen resmî klipteki açık zemin, alttaki ince görev çubuğu ve sağdaki asistan düzeni AstraOS ekranlarında da görülebiliyor. İlk deneyde mor olan asistan vurgusu, görev çubuğuyla uyumlu yeşile çevrildi ve başlık tırnaklı yazı tipine alındı. Pencere düğmeleri, kontur çizgileri, ufuk ve pusula biçimli simge AstraOS’a özgü çizimlerdir. Panel sağda açılan normal bir penceredir. Başka pencereler panelin önüne geçebilir. [Kaynaklar ve inceleme](docs/DESIGN.md)
+
+## Kurulum deneyi • iki Live oturumu
+
+| Senaryo | Sonuç |
+| --- | --- |
+| SeaBIOS 2 çekirdek, 4 GiB | Otomatik Live giriş, [masaüstü](docs/screenshots/bios-live-desktop.png), terminal ve [ölçüm](docs/screenshots/bios-metrics2.png) geçti. |
+| OVMF 4 çekirdek, 8 GiB | [GRUB](docs/screenshots/uefi-grub.png), otomatik Live giriş, [masaüstü](docs/screenshots/uefi-live-desktop.png), terminal ve [ölçüm](docs/screenshots/uefi-metrics2.png) geçti. |
+| Seçili kod, UEFI 8 GiB | [Sağ tık seçenekleri](docs/screenshots/uefi-code-actions.png), [inceleme önizlemesi](docs/screenshots/uefi-verified.png) ve [açık kopyalama onayı](docs/screenshots/uefi-approved.png) geçti. |
+| Küresel kısayol | Alt + F4 ile kapatılan panel Ctrl + Super + Boşluk ile [tekrar açıldı](docs/screenshots/uefi-mid.png). |
+| Kurucu, 2 çekirdek | [AstraOS karşılama sayfası](docs/screenshots/inst-install1.png), [boş sanal disk özeti](docs/screenshots/inst-ready-install.png) ve [dosya kopyalama](docs/screenshots/inst-verified.png) gözlendi. |
+
+İki sanal makinenin ortak bulut kotası 2 işlemci ve 8 GiB. Konuklar belleği ihtiyaç oldukça ayırdı. Test diskini buluta sığdırmak için kurulum testinde geçici yerel NBD sunucusu ve zstd blok sıkıştırması kullanıldı. tests/vm.py varsayılan olarak aynı mantıksal boyutta QCOW2 disk üretir. [Performans](docs/PERFORMANCE.md) · [Donanım](docs/HARDWARE.md)
+
+## Kurulum ve açılış
+
+- Kurulum 24 GiB sanal VirtIO disk, MBR, ext4 ve SeaBIOS ile tamamlandı. [Calamares bitiş ekranı](docs/screenshots/installer-finished.png)
+- Live oturum kurulum esnasında otomatik kilitlendi. LightDM üzerinden giriş yaptıktan sonra işlem sürdü. [Kilit ekranı](docs/screenshots/lock-screen.png)
+- ISO bağlantısı olmadan sanal diskten başlatıldı. GRUB listesinde Debian GNU/Linux adı göründü. AstraOS logosu ve kurulu sisteme ait [LightDM giriş ekranı](docs/screenshots/installed-login.png) yüklendi.
+- UEFI Live konuk systemctl poweroff komutundan sonra kapandı. Ayrı UEFI disk kurulumu sınanmadı.
+- İç SHA-256 listesindeki 633 dosyanın her birinin El Torito kalıbındaki veri blokları okundu ve özetler doğrulandı.
+
+Kurulumun ardından QEMU sadece sanal diskle başlatıldı. [GRUB yüklemesi](docs/screenshots/disk-boot.png) sonrası kurulum sihirbazında oluşturulan test hesabıyla [AstraOS masaüstüne](docs/screenshots/installed-desktop2.png) giriş yapıldı. Terminalde /etc/os-release, AstraOS 0.1 olarak okundu. Kök dosya sistemi /dev/vda1 üzerinde yazılabilir ext4 idi. `astra-qa --marker create` benzersiz bir dosya yazdı. [İlk açılış işareti ve yeniden başlatma](docs/screenshots/reboot.png)
+
+## Yeniden başlatma ve kalıcılık
+
+Kurulu sistem systemctl reboot ile yeniden başlatıldı. Aynı geçici test hesabı tekrar açıldı. Kullanıcının ~/.local/state/astra-qa/persistence.json dosyası aynı 32 karakterlik işareti içeriyordu. Çekirdek açılış kimliği değişmişti ve doğrulayıcı changed_boot değerini true olarak bildirdi. [Yeniden açılış kanıtı](docs/screenshots/persistence.png)
+
+Görev çubuğu [Ask ChatGPT panelini](docs/screenshots/installed-ask.png) açtı. Kullanıcı giriş düğmesine basınca [tarayıcıya geçiş durumu](docs/screenshots/open-login.png) gösterildi.
+
+[Firefox ESR](docs/screenshots/chatgpt-url.png) resmî chatgpt.com/auth/login adresini açtı. Konuk tarayıcı bağlantı kuramadı. Giriş yönlendirmesi doğrulandı. Gerçek oturum açma ve akışın sunucu tarafı doğrulanamadı.
+
+## Görev çubuğu düzeltmesi
+
+Kurulum deneyi sırasında bir WM uyumsuzluğu görüldü. X11 üzerinde başlatıcı ile denetim menüsü görev çubuğunun sınırlarında kırpılıyordu. GTK açılır menüsü yerine görev çubuğunun üzerinde konumlanan bağımsız pencere kullanıldı. tests/shelf-smoke.py artık iki pencerenin gerçek yüksekliğini ve alt kenarını da denetliyor. 1024 × 768 sanal X11 ekranındaki kontrol geçti.
+
+Teslim kalıbında iç SHA-256 listesindeki 633 dosyanın tamamı yeniden doğrulandı. Önceki kalıpla karşılaştırmada yalnızca live/zz-astra.squashfs özeti değişti. Bu katmanın açılmış dosyaları arasında tek fark usr/local/bin/astra-desktop idi. Calamares, çekirdek, disk yapılandırması ve giriş bileşenleri aynıydı. Disk kurulumu ve kalıcılık bulguları b70b54d8 ile başlayan sürüme aittir.
+
+## Son kalıp • a80a198e
+
+Son sürümde aynı ISO iki farklı sanal makinede başlatıldı. Her ikisinde de oturum açıldı, terminal çalıştı ve 4 saat 3 dakika sonra kullanıcı oturumu kilitten başarıyla döndü. Bu süre bekleme kararlılığını kapsıyor. Sürekli yük, çok günlük çalışma ve fiziksel aygıt testleri yapılmadı.
+
+| Senaryo | Kanıt |
+| --- | --- |
+| UEFI, 4 çekirdek ve 8 GiB | [Masaüstü](docs/screenshots/final-uefi-desktop.png) · [Çalışma süresi ve bellek](docs/screenshots/final-uefi-after4h.png) |
+| BIOS, 2 çekirdek ve 4 GiB | [Masaüstü](docs/screenshots/final-bios-desktop.png) · [Çalışma süresi ve bellek](docs/screenshots/final-bios-after4h.png) |
+| Başlatıcı ve ayarlar | [Uygulamalar](docs/screenshots/final-uefi-menus.png) ve [sistem denetimleri](docs/screenshots/final-bios-menus.png) 1280 × 800 ekranda tamamen görünür ve tıklanabilirdi. |
+| Türkçe ve karanlık görünüm | [Performans modu açık](docs/screenshots/final-bios-perf-on.png) · [Türkçe başlatıcı ve panel](docs/screenshots/final-bios-turkish.png) |
+| Notlar ve Ask ChatGPT | Başlatıcıdan Notlar açıldı. [Sağ tık ile çeviri](docs/screenshots/final-uefi-prefs2.png), [yerel önizleme](docs/screenshots/final-uefi-themes.png) ve [onay sonrası kopyalama](docs/screenshots/final-uefi-confirmfinal.png) çalıştı. |
+
+Sanal makinelerde işlevsel geçişler denendi. Kare hızı, pil tüketimi ve gerçek kablosuz bağlantı ölçülmedi. Türkçe seçildiğinde AstraOS’un kendi denetimleri çevrildi. Üçüncü taraf uygulamaların kimi başlıkları mevcut İngilizce oturumda İngilizce kaldı. Bluetooth donanımı olmadığı için eşleştirme yapılamadı. Wi-Fi ve Bluetooth menüleri sırasıyla nmtui-connect ve bluetoothctl araçlarını açacak şekilde yapılandırıldı.
+
+İki son Live konuk da systemctl poweroff ile kapatıldı. UEFI işlemi kendiliğinden sonlandı. BIOS profilinde kapanış logosu ekrandayken Enter ile devam etmek gerekti. Kapanışta görünür medya istemi her zaman çıkmadı. Son ISO'nun adı AstraOS.iso olarak ayarlandıktan sonra sha256sum -c AstraOS.iso.sha256 kontrolü geçti.

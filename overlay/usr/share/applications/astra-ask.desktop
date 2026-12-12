@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Ask ChatGPT
+Comment=Open the AstraOS ChatGPT panel
+Comment[tr]=AstraOS ChatGPT panelini aç
+Exec=astra-ask
+TryExec=astra-ask
+Icon=/usr/local/share/astra/chatgpt.png
+Type=Application
+Categories=Utility;

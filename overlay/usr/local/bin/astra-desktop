@@ -1,0 +1,533 @@
+#!/usr/bin/python3
+"""Native X11 shelf for AstraOS."""
+import json
+import locale
+import os
+from datetime import datetime
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import gi
+gi.require_version('Gtk', '3.0')
+gi.require_version('Gdk', '3.0')
+gi.require_version('GdkX11', '3.0')
+from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, Pango
+
+LOCAL_PREFIX = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(LOCAL_PREFIX / 'share/astra/desktop'))
+from ewmh import DesktopWindows
+from notices import Notices
+
+CONFIG = Path(GLib.get_user_config_dir()) / 'astra' / 'desktop.json'
+ASK_ICON = str(LOCAL_PREFIX / 'share/astra/chatgpt.png')
+ASTRA_ICON = str(LOCAL_PREFIX.parent / 'share/pixmaps/astra-symbol.svg')
+
+# Pinned applications come first in search, followed by installed desktop entries.
+APPS = [
+    ('Files', 'Dosyalar', 'system-file-manager-symbolic', ['thunar']),
+    ('Editor', 'Düzenleyici', 'accessories-text-editor-symbolic', ['astra-editor']),
+    ('Notes', 'Notlar', 'document-new-symbolic', ['astra-notes']),
+    ('Terminal', 'Terminal', 'utilities-terminal-symbolic', ['astra-terminal']),
+    ('Web browser', 'Web tarayıcısı', 'web-browser-symbolic', ['firefox-esr']),
+]
+
+
+def settings():
+    result = dict(language='tr' if (locale.getlocale()[0] or '').startswith('tr') else 'en',
+                  theme='light', performance=False)
+    try:
+        prefs = json.loads(CONFIG.read_text())
+        if isinstance(prefs, dict):
+            for key, valid in [('language', ('en', 'tr')), ('theme', ('light', 'dark')),
+                               ('performance', (True, False))]:
+                if prefs.get(key) in valid:
+                    result[key] = prefs[key]
+    except (OSError, ValueError):
+        pass
+    return result
+
+
+def icon(name, size=18):
+    if name.startswith('/'):
+        try:
+            return Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(name, size, size, True))
+        except GLib.Error:
+            name = 'system-run-symbolic'
+    img = Gtk.Image.new_from_icon_name(name, Gtk.IconSize.BUTTON)
+    img.set_pixel_size(size)
+    return img
+
+
+def style(widget, css_class):
+    widget.get_style_context().add_class(css_class)
+    return widget
+
+
+def action(parent, label, name, callback, *, visible=True):
+    button = Gtk.Button()
+    button.set_relief(Gtk.ReliefStyle.NONE)
+    row = Gtk.Box(spacing=7)
+    if name:
+        row.pack_start(icon(name), False, False, 0)
+    if visible:
+        row.pack_start(Gtk.Label(label=label), False, False, 0)
+    button.add(row)
+    button.set_tooltip_text(label)
+    button.get_accessible().set_name(label)
+    button.connect('clicked', lambda *_: callback(button))
+    parent.pack_start(button, False, False, 0)
+    return button
+
+
+def heading(text):
+    label = style(Gtk.Label(label=text, xalign=0), 'astra-heading')
+    return label
+
+
+class Shelf:
+    def __init__(self):
+        self.prefs = settings()
+        self.x = DesktopWindows()
+        self.state = None
+        self.popup = None
+        self.popup_kind = None
+        self.screen = Gdk.Screen.get_default()
+        self.win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+        self.win.set_name('astra-shelf')
+        self.win.set_title('AstraOS')
+        self.win.set_type_hint(Gdk.WindowTypeHint.DOCK)
+        self.win.set_decorated(False)
+        self.win.set_keep_above(True)
+        self.win.set_skip_taskbar_hint(True)
+        self.win.set_skip_pager_hint(True)
+        self.win.stick()
+        self.win.connect('destroy', Gtk.main_quit)
+        self.css = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(self.screen, self.css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.notices = Notices(self.notice_changed)
+        self.build()
+        self.apply_style()
+        self.win.show_all()
+        self.place()
+        self.screen.connect('monitors-changed', lambda *_: self.place())
+        GLib.io_add_watch(self.x.fd, GLib.IO_IN, self.x_event)
+        self.refresh_windows()
+        self.update_clock()
+        GLib.timeout_add_seconds(10, self.update_clock)
+
+    def tr(self, en, tr):
+        return tr if self.prefs['language'] == 'tr' else en
+
+    def build(self):
+        if self.win.get_child():
+            self.win.remove(self.win.get_child())
+        self.row = Gtk.Box(spacing=3)
+        self.row.set_border_width(3)
+        self.win.add(self.row)
+        self.start = action(self.row, self.tr('Applications', 'Uygulamalar'), ASTRA_ICON, self.launcher, visible=False)
+        self.ask = style(action(self.row, 'Ask ChatGPT', ASK_ICON, lambda _: self.run(['astra-ask'])), 'ask')
+        self.row.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 3)
+        self.files = action(self.row, self.tr('Files', 'Dosyalar'), 'folder-symbolic',
+                            lambda _: self.run(['thunar']), visible=False)
+        self.tasks = Gtk.Box(spacing=2)
+        self.row.pack_start(self.tasks, True, True, 0)
+        self.work = action(self.row, self.tr('Workspaces', 'Çalışma alanları'),
+                           'view-grid-symbolic', self.workspaces, visible=False)
+        self.controls = action(self.row, self.tr('System controls', 'Sistem denetimleri'),
+                               'preferences-system-symbolic', self.controls_menu, visible=False)
+        self.bell = action(self.row, self.tr('Notifications', 'Bildirimler'), 'dialog-information-symbolic',
+                           self.notice_menu, visible=False)
+        self.clock = style(Gtk.Label(), 'astra-clock')
+        self.row.pack_start(self.clock, False, False, 8)
+        self.update_clock()
+        self.win.show_all()
+
+    def place(self):
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        if not monitor:
+            return
+        rect = monitor.get_geometry()
+        self.height = max(42, self.row.get_preferred_height()[0] + 2)
+        self.win.set_size_request(rect.width, self.height)
+        self.win.resize(rect.width, self.height)
+        self.win.move(rect.x, rect.y + rect.height - self.height)
+        win = self.win.get_window()
+        if win:
+            scale = self.win.get_scale_factor()
+            bottom = self.height + self.screen.get_height() - rect.y - rect.height
+            self.x.reserve_bottom(win.get_xid(), bottom * scale, rect.x * scale,
+                                  (rect.x + rect.width) * scale - 1)
+
+    def apply_style(self):
+        dark = self.prefs['theme'] == 'dark'
+        surface, ink, muted, edge, tint, accent = (
+            ('#202323','#f6f3e9','#acb8b3','#434b48','#323c36','#cdf5cf') if dark else
+            ('#f8f8f1','#1e2924','#4e5c55','#d6dcd4','#e3ece1','#234c39'))
+        css = '''
+        #astra-shelf, window.astra-popover { background-color: SURFACE; color: INK; }
+        #astra-shelf { border-top: 1px solid EDGE; }
+        #astra-shelf button, .astra-popover button { color: INK; background: transparent;
+          border: 0; box-shadow: none; border-radius: 6px; padding: 4px 8px; min-height: 22px; }
+        #astra-shelf button:hover, .astra-popover button:hover, #astra-shelf button.active {
+          background-color: TINT; }
+        #astra-shelf button.ask { background-color: TINT; color: ACCENT; font-weight: bold; }
+        #astra-shelf button.unread { color: ACCENT; border-bottom: 2px solid ACCENT; }
+        .astra-heading { color: INK; font-size: 21px; font-family: Georgia, "DejaVu Serif", serif; }
+        .astra-clock, .astra-details { color: MUTED; }
+        .astra-popover { border: 1px solid EDGE; }
+        '''
+        for k, v in [('SURFACE', surface), ('INK', ink), ('MUTED', muted), ('EDGE', edge),
+                     ('TINT', tint), ('ACCENT', accent)]:
+            css = css.replace(k, v)
+        self.css.load_from_data(css.encode())
+        gtk = Gtk.Settings.get_default()
+        gtk.set_property('gtk-enable-animations', not self.prefs['performance'])
+        gtk.set_property('gtk-application-prefer-dark-theme', dark)
+
+    def update_clock(self):
+        now = datetime.now()
+        self.clock.set_text(now.strftime('%H:%M'))
+        self.clock.set_tooltip_text(now.strftime('%Y-%m-%d'))
+        return True
+
+    def x_event(self, *_):
+        self.x.changed_windows()
+        self.refresh_windows()
+        return True
+
+    def refresh_windows(self):
+        new = self.x.snapshot()
+        if self.state == new:
+            return
+        self.state = new
+        current, count, active, windows = new
+        self.work.set_tooltip_text(self.tr('Workspace', 'Çalışma alanı') + f' {current+1}/{count}')
+        for child in self.tasks.get_children():
+            child.destroy()
+        # Cap the shelf at three titles on narrow screens, six on wide screens.
+        limit = max(1, min(6, (self.win.get_size()[0] - 370) // 130))
+        for xid, title in windows[:limit]:
+            button = Gtk.Button()
+            button.set_relief(Gtk.ReliefStyle.NONE)
+            label = Gtk.Label(label=title)
+            label.set_max_width_chars(16)
+            label.set_ellipsize(Pango.EllipsizeMode.END)
+            button.add(label)
+            button.set_tooltip_text(title)
+            button.connect('clicked', lambda _, w=xid: self.focus(w))
+            if xid == active:
+                style(button, 'active')
+            self.tasks.pack_start(button, False, False, 0)
+        if len(windows) > limit:
+            action(self.tasks, '+' + str(len(windows) - limit), None, self.all_windows)
+        self.tasks.show_all()
+
+    def focus(self, xid):
+        self.dismiss()
+        self.x.message(xid, '_NET_ACTIVE_WINDOW', 2, Gtk.get_current_event_time(), 0)
+
+    def dismiss(self):
+        if self.popup:
+            popup, self.popup, self.popup_kind = self.popup, None, None
+            popup.destroy()
+
+    def open(self, anchor, title, kind, width=280):
+        self.dismiss()
+        self.popup_kind = kind
+        # On X11 a GtkPopover is clipped by the 42px dock's native window.
+        popup = self.popup = style(Gtk.Window(), 'astra-popover')
+        popup.set_decorated(False)
+        popup.set_resizable(False)
+        popup.set_keep_above(True)
+        popup.set_skip_taskbar_hint(True)
+        popup.set_skip_pager_hint(True)
+        popup.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+        popup.set_title(title)
+        popup.connect('key-press-event', self.popup_key)
+        popup.connect('focus-out-event', self.leave_popup)
+        popup.connect('size-allocate', self.place_popup, anchor)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
+        box.set_border_width(12)
+        box.set_size_request(width, -1)
+        box.pack_start(heading(title), False, False, 3)
+        self.popup.add(box)
+        return box
+
+    def popup_key(self, window, event):
+        if event.keyval == Gdk.KEY_Escape:
+            self.dismiss()
+            return True
+        return False
+
+    def leave_popup(self, window, event):
+        if self.popup is window and Gtk.grab_get_current() is None:
+            self.dismiss()
+        return False
+
+    def place_popup(self, window, rect, anchor):
+        origin_x, origin_y = self.win.get_position()
+        point = anchor.translate_coordinates(self.win, 0, 0)
+        if point is None:
+            return
+        area = self.win.get_display().get_monitor_at_window(self.win.get_window()).get_geometry()
+        left = origin_x + point[0] + anchor.get_allocated_width() // 2 - rect.width // 2
+        left = max(area.x + 6, min(left, area.x + area.width - rect.width - 6))
+        top = max(area.y, origin_y - rect.height - 6)
+        window.move(left, top)
+
+    def present(self):
+        self.popup.show_all()
+        self.popup.present()
+
+    def all_windows(self, anchor):
+        box = self.open(anchor, self.tr('Open windows', 'Açık pencereler'), 'windows')
+        for xid, title in self.state[3]:
+            action(box, title[:60], 'application-x-executable-symbolic', lambda _, w=xid: self.focus(w))
+        self.present()
+
+    def workspaces(self, anchor):
+        box = self.open(anchor, self.tr('Workspaces', 'Çalışma alanları'), 'spaces', 200)
+        current, count = self.state[:2]
+        for i in range(count):
+            label = self.tr('Desktop', 'Masaüstü') + ' ' + str(i+1)
+            action(box, label, 'object-select-symbolic' if i == current else 'view-grid-symbolic',
+                   lambda _, n=i: self.switch(n))
+        self.present()
+
+    def switch(self, n):
+        self.dismiss()
+        self.x.message(self.x.root, '_NET_CURRENT_DESKTOP', n, Gtk.get_current_event_time())
+
+    def error(self, err):
+        dialog = Gtk.MessageDialog(transient_for=self.win, modal=True, message_type=Gtk.MessageType.ERROR,
+                                   buttons=Gtk.ButtonsType.CLOSE, text=self.tr('Action failed', 'İşlem başarısız'))
+        dialog.format_secondary_text(str(err))
+        dialog.connect('response', lambda d, _: d.destroy())
+        dialog.show()
+
+    def run(self, args):
+        self.dismiss()
+        try:
+            if args == ['firefox-esr']:
+                app = Gio.AppInfo.get_default_for_type('x-scheme-handler/https', False)
+                if app:
+                    app.launch([], None)
+                else:
+                    subprocess.Popen(['x-www-browser'])
+            else:
+                subprocess.Popen(args)
+        except (OSError, GLib.Error) as err:
+            self.error(err)
+
+    def app_launch(self, app):
+        self.dismiss()
+        try:
+            app.launch([], Gdk.Display.get_default().get_app_launch_context())
+        except GLib.Error as err:
+            self.error(err)
+
+    def launcher(self, anchor):
+        box = self.open(anchor, self.tr('Applications', 'Uygulamalar'), 'launcher', 300)
+        search = Gtk.SearchEntry()
+        search.set_placeholder_text(self.tr('Search applications', 'Uygulama ara'))
+        box.pack_start(search, False, False, 0)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_size_request(-1, min(350, max(150, self.screen.get_height() - 220)))
+        box.pack_start(scroller, True, True, 0)
+        entries = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        scroller.add(entries)
+        buttons = []
+        pinned = set()
+        for en, tr, name, cmd in APPS:
+            title = self.tr(en, tr)
+            buttons.append((title, action(entries, title, name, lambda _, c=cmd: self.run(c))))
+            pinned.add(cmd[0])
+        for app in sorted(Gio.AppInfo.get_all(), key=lambda a: a.get_display_name().casefold()):
+            if not app.should_show() or (app.get_executable() or '').split('/')[-1] in pinned:
+                continue
+            title = app.get_display_name()
+            gicon = app.get_icon()
+            names = gicon.get_names() if isinstance(gicon, Gio.ThemedIcon) else []
+            button = action(entries, title[:46], names[0] if names else 'application-x-executable-symbolic',
+                            lambda _, a=app: self.app_launch(a))
+            buttons.append((title, button))
+        def filter_items(*_):
+            query = search.get_text().casefold()
+            for name, button in buttons:
+                button.set_visible(query in name.casefold())
+        def launch_first(*_):
+            for _, button in buttons:
+                if button.get_visible():
+                    button.clicked()
+                    break
+        search.connect('search-changed', filter_items)
+        search.connect('activate', launch_first)
+        self.present()
+        search.grab_focus()
+
+    def controls_menu(self, anchor):
+        box = self.open(anchor, self.tr('System controls', 'Sistem denetimleri'), 'controls')
+        controls = [
+            (self.tr('Wi-Fi and networks', 'Wi-Fi ve ağlar'), 'network-wireless-symbolic',
+             ['xfce4-terminal', '-x', 'nmtui-connect']),
+            (self.tr('Bluetooth devices', 'Bluetooth aygıtları'), 'bluetooth-symbolic',
+             ['blueman-manager'] if shutil.which('blueman-manager') else ['xfce4-terminal', '-x', 'bluetoothctl']),
+            (self.tr('Sound', 'Ses'), 'audio-volume-high-symbolic', ['pavucontrol']),
+            (self.tr('Power management', 'Güç yönetimi'), 'battery-symbolic', ['xfce4-power-manager-settings']),
+        ]
+        for label, name, cmd in controls:
+            action(box, label, name, lambda _, c=cmd: self.run(c))
+        action(box, self.tr('Desktop settings', 'Masaüstü ayarları'), 'preferences-desktop-symbolic',
+               lambda _: self.preferences(anchor))
+        action(box, self.tr('All settings', 'Tüm ayarlar'), 'preferences-system-symbolic',
+               lambda _: self.run(['xfce4-settings-manager']))
+        box.pack_start(Gtk.Separator(), False, False, 0)
+        for en, tr, name, cmd in [
+            ('Lock', 'Kilitle', 'system-lock-screen-symbolic', ['astra-lock']),
+            ('Restart', 'Yeniden başlat', 'view-refresh-symbolic', ['systemctl', 'reboot']),
+            ('Shut down', 'Kapat', 'system-shutdown-symbolic', ['systemctl', 'poweroff']),
+        ]:
+            callback = (lambda _, c=cmd: self.run(c)) if en == 'Lock' else (
+                lambda _, c=cmd, title=self.tr(en, tr): self.ask_power(title, c))
+            action(box, self.tr(en, tr), name, callback)
+        self.present()
+
+    def ask_power(self, title, cmd):
+        self.dismiss()
+        dialog = Gtk.MessageDialog(transient_for=self.win, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                   buttons=Gtk.ButtonsType.NONE, text=title + '?')
+        dialog.add_button(self.tr('Cancel', 'Vazgeç'), Gtk.ResponseType.CANCEL)
+        dialog.add_button(title, Gtk.ResponseType.OK)
+        def respond(d, answer):
+            d.destroy()
+            if answer == Gtk.ResponseType.OK:
+                self.run(cmd)
+        dialog.connect('response', respond)
+        dialog.show()
+
+    def preferences(self, anchor):
+        box = self.open(anchor, self.tr('Desktop settings', 'Masaüstü ayarları'), 'settings')
+        for key, label, opts in [
+            ('theme', self.tr('Appearance', 'Görünüm'),
+             [('light', self.tr('Light', 'Aydınlık')), ('dark', self.tr('Dark', 'Karanlık'))]),
+            ('language', self.tr('AstraOS language', 'AstraOS dili'), [('tr', 'Türkçe'), ('en', 'English')])
+        ]:
+            row = Gtk.Box(spacing=16)
+            box.pack_start(row, False, False, 0)
+            row.pack_start(Gtk.Label(label=label, xalign=0), True, True, 0)
+            combo = Gtk.ComboBoxText()
+            for value, label in opts:
+                combo.append(value, label)
+            combo.set_active_id(self.prefs[key])
+            combo.connect('changed', lambda cb, k=key: self.save(k, cb.get_active_id()))
+            row.pack_start(combo, False, False, 0)
+        row = Gtk.Box(spacing=16)
+        row.pack_start(Gtk.Label(label=self.tr('Performance mode', 'Performans modu'), xalign=0), True, True, 0)
+        switch = Gtk.Switch()
+        switch.set_active(self.prefs['performance'])
+        switch.connect('notify::active', lambda w, _: self.save('performance', w.get_active()))
+        row.pack_start(switch, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        self.present()
+
+    def apply_system(self):
+        dark = self.prefs['theme'] == 'dark'
+        reduced = self.prefs['performance']
+        for channel, key, kind, value in [
+            ('xsettings', '/Net/ThemeName', 'string', 'Adwaita-dark' if dark else 'Adwaita'),
+            ('xsettings', '/Gtk/EnableAnimations', 'bool', 'false' if reduced else 'true'),
+            ('xfwm4', '/general/theme', 'string', 'Astra-Dark' if dark else 'Astra'),
+            *([('xfwm4', '/general/use_compositing', 'bool', 'false')] if reduced else []),
+        ]:
+            cmd = ['xfconf-query', '-c', channel, '-p', key]
+            query = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            if query.returncode == 0 and query.stdout.strip() == value:
+                continue
+            if query.returncode != 0:
+                cmd += ['-n', '-t', kind]
+            subprocess.run(cmd + ['-s', value], check=True)
+
+    def save(self, key, value):
+        if self.prefs[key] == value:
+            return
+        try:
+            CONFIG.parent.mkdir(parents=True, exist_ok=True)
+            candidate = dict(self.prefs, **{key: value})
+            with tempfile.NamedTemporaryFile(mode='w', dir=CONFIG.parent, delete=False) as temp:
+                json.dump(candidate, temp)
+            os.replace(temp.name, CONFIG)
+            self.prefs = candidate
+            self.apply_style()
+            self.apply_system()
+        except (OSError, subprocess.CalledProcessError) as err:
+            self.error(err)
+        # Defer rebuilding until the originating combo/switch event has returned.
+        GLib.idle_add(self.rebuild_settings)
+
+    def rebuild_settings(self):
+        self.dismiss()
+        self.build()
+        self.state = None
+        self.refresh_windows()
+        self.notice_changed()
+        self.place()
+        self.preferences(self.controls)
+        return False
+
+    def notice_changed(self):
+        ctx = self.bell.get_style_context()
+        if self.notices.unread:
+            ctx.add_class('unread')
+        else:
+            ctx.remove_class('unread')
+        self.bell.set_tooltip_text(self.tr('Notifications', 'Bildirimler') + f' · {self.notices.unread}')
+        if self.popup_kind == 'notifications' and self.popup and self.popup.get_visible():
+            self.notice_menu(self.bell)
+
+    def notice_menu(self, anchor):
+        box = self.open(anchor, self.tr('Notifications', 'Bildirimler'), 'notifications', 310)
+        self.notices.unread = 0
+        self.bell.get_style_context().remove_class('unread')
+        self.bell.set_tooltip_text(self.tr('Notifications', 'Bildirimler'))
+        if not self.notices.available:
+            box.pack_start(Gtk.Label(label=self.tr('Notification service unavailable',
+                                                    'Bildirim hizmeti kullanılamıyor')), False, False, 10)
+        elif not self.notices.history:
+            box.pack_start(Gtk.Label(label=self.tr('No notifications', 'Bildirim yok')), False, False, 10)
+        else:
+            scroll = Gtk.ScrolledWindow()
+            scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            scroll.set_max_content_height(320)
+            scroll.set_propagate_natural_height(True)
+            box.pack_start(scroll, True, True, 0)
+            entries = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            scroll.add(entries)
+            for at, app, title, text in reversed(self.notices.history.values()):
+                entries.pack_start(style(Gtk.Label(label=f'{at}    {app}', xalign=0), 'astra-details'), False, False, 0)
+                for s in (title, text):
+                    if s:
+                        label = Gtk.Label(label=s, xalign=0)
+                        label.set_line_wrap(True)
+                        label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+                        label.set_max_width_chars(36)
+                        label.set_selectable(True)
+                        entries.pack_start(label, False, False, 0)
+                entries.pack_start(Gtk.Separator(), False, False, 3)
+            action(box, self.tr('Clear history', 'Geçmişi temizle'), 'edit-clear-symbolic', self.clear_history)
+        self.present()
+
+    def clear_history(self, *_):
+        for n in list(self.notices.active):
+            self.notices.close(n, 2)
+        self.notices.history.clear()
+        self.notice_menu(self.bell)
+
+
+if __name__ == '__main__':
+    shell = Shelf()
+    Gtk.main()

@@ -1,0 +1,29 @@
+---
+componentName: astra
+welcomeStyleCalamares: true
+welcomeExpandingLogo: false
+windowExpanding: normal
+windowSize: 800px,580px
+windowPlacement: center
+strings:
+  productName: AstraOS
+  shortProductName: AstraOS
+  version: "0.1"
+  shortVersion: "0.1"
+  versionedName: AstraOS
+  shortVersionedName: AstraOS
+  # Keep the EFI path consistent with Debian's signed GRUB packages.
+  bootloaderEntryName: Debian
+sidebar: widget
+navigation: widget
+images:
+  productLogo: astra.svg
+  productIcon: astra.svg
+  productWelcome: astra.svg
+style:
+  SidebarBackground: "#203a40"
+  SidebarText: "#eef3ef"
+  SidebarTextCurrent: "#ffffff"
+  SidebarBackgroundCurrent: "#386168"
+slideshow: show.qml
+slideshowAPI: 2

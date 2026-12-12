@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=AstraOS
+Comment=AstraOS desktop session
+Comment[tr]=AstraOS masaüstü oturumu
+Exec=/usr/local/bin/astra-session
+TryExec=/usr/local/bin/astra-desktop
+Type=Application
+DesktopNames=AstraOS;XFCE

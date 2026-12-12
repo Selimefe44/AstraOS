@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Astra Notes
+Name[tr]=Astra Notlar
+Exec=astra-notes
+Icon=accessories-text-editor
+Terminal=false
+Categories=Utility;

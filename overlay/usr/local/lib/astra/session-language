@@ -1,0 +1,13 @@
+#!/usr/bin/python3
+"""Print the saved AstraOS language, if the user selected one."""
+import json
+import os
+from pathlib import Path
+
+config_dir = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+try:
+    prefs = json.loads((config_dir / "astra/desktop.json").read_text(encoding="utf-8"))
+except (OSError, ValueError, UnicodeError):
+    prefs = {}
+if isinstance(prefs, dict) and prefs.get("language") in ("tr", "en"):
+    print(prefs["language"])

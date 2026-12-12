@@ -1,0 +1,33 @@
+# AstraOS görsel referans incelemesi
+
+## Kaynakların doğrulanması
+
+11 Aralık 2026 tarihinde iki kaynak da HTTPS üzerinden HTTP 200 verdi. Anthropic duyurusunda bir dizüstünde açılan deneysel sistem, pencereler, giriş ekranı, kurulum aracı ve yerleşik Claude açıkça anlatılıyor. İlgili paragrafın hemen ardındaki medya kaydında tam video kimliği vVy0BRouX6E. Nativefirst, John Tan imzalı ve 9 Kasım 2026 tarihli ikincil bir kaynak. Üç ekran karesi ilk elden yayımlanan klipteki görünümlerle eşleşiyor. [Anthropic](https://www.anthropic.com/claude-fable-and-mythos-5-2) · [Nativefirst](https://nativefirst.ai/blog/fable-52-operating-system-empty-folder/)
+
+Anthropic’in 1440 × 810 boyutlu ve 25 fps hızındaki 7,84 saniyelik hareketli önizlemesini çözümleyip saniyede bir kare örnekledik. Ayrıca resmî kapak karesini ve Nativefirst’te yayımlanan üç büyütülmüş kareyi inceledik. Tam YouTube videosuna erişmek için yapılan iki deneme de bulut ağ geçidinde HTTP 403 verdi. Klipteki kamera hareketleri, kurgu kesmeleri ve pencere geçişlerinin süreleri birbirinden güvenilir biçimde ayrılamıyor. [Resmî klip](https://assets.claude.com/36cbf7ed8431034d95a61bc6757fa975b26f0daf.webm) · [Resmî kapak](https://assets.claude.com/4ebdefdcc0b9be552f65cd329eccebf277ddab74.jpg) · [Tam video](https://www.youtube.com/watch?v=vVy0BRouX6E)
+
+## Ekranda gözlenen düzen
+
+| Öğe | Gözlem |
+| --- | --- |
+| Pencereler | Dosyalar sol üstte. Grafiği gösteren ikinci pencere onun önüne geliyor. Dar başlık çubukları, sağ üstte üç pencere denetimi, ince çerçeveler ve ölçülü bir gölge var. |
+| Dosyalar ve grafik | Dosya yöneticisinde dar bir gezinme sütunu ve aynı satırda ad, boyut, tarih alanları var. Grafik uygulaması üstte dosya ve görünüm denetimlerine, altta geniş bir grafik alanına yer ayırıyor. |
+| Görev çubuğu | Alt kenara oturmuş ince bir raf ekran genişliğini kaplıyor. Sistem menüsü ve asistan solda. Uygulama kısayolları bunları izliyor. Sistem durumu ve zaman sağda. |
+| Asistan | Sağ kenardaki açık renkli dikey panelin kendi başlığı, mesaj alanı, durum göstergeleri ve kontrolleri var. Dosya penceresindeki bağlam menüsünün ilk belirgin eylemi asistanla ilgili. |
+| Tipografi | Asistan başlığı kalın ve tırnaklı görünüyor. Dosya listesindeki küçük metin, başlıklar ve ikincil etiketler arasında belirgin ağırlık ve ton farkı var. Bazı asistan eylemlerinin altı çizili. Yazı ailesini karelerden saptamak mümkün değil. |
+| Renk ve doku | Açık zemin, koyu yazı ve grafik çubukları, çok ince çizgiler ve alt kenarda turuncu bir daire parçası görünüyor. Kamera beyaz dengesi tüm karelere mavi-yeşil ton katıyor. Kaynak tasarımın kesin renk kodları çıkarılamıyor. |
+| Hareket | Örneklenen karelerde masaüstü ve sağ panel, açılmış dosya listesi, bağlam menüsü, kısa bir metin giriş alanı, asistan yardımcısı durumları ve değişen grafik sırasıyla görülüyor. |
+
+[Bağlam menüsü](https://nativefirst.ai/images/blog/fable52/os-window-commands.jpg) · [Asistan paneli](https://nativefirst.ai/images/blog/fable52/os-helpers-pause.jpg) · [Masaüstü ve grafik](https://nativefirst.ai/images/blog/fable52/os-csvview.jpg)
+
+## AstraOS için uygulama ölçütleri
+
+Alt rafta başlatıcı ve Ask ChatGPT yan yana bulunmalı. Açık pencereler ve sistem durumu aynı raftan izlenebilmeli. Sağ panel dosya yöneticisiyle yan yana çalışmaya izin vermeli. Küçük ekranlarda paneli kapatma veya daraltma denetimleri erişilebilir kalmalı.
+
+AstraOS kendi simgesini, masaüstü çizimini ve renklerini kullanmalı. İnce kenarlar, okunur metin ve tutarlı boşluklar derinlik hissi için yeterli. Pahalı bulanıklık, sürekli çalışan duvar kâğıdı efektleri ve hareketle iletilen zorunlu durum bilgisi eski ekran kartlarına gereksiz yük getirir. Performans modunda geçişler kapatılabilmeli.
+
+Asistan menüsünün ilk eylemi o anda seçili öğeyi anlatmalı. Sağ panel önerilen paylaşımı okuyup iptal edebilmeyi ve resmî ChatGPT oturumuna geçmeyi sağlamalı. Referanstaki yardımcı ajan sayısı, duraklatma ve geri alma denetimleri gerçek bir arka uç bu işlemleri sunmadığı sürece gösterilmemeli.
+
+## Görsel doğrulama
+
+AstraOS görüntüsü alınırken ekran çözünürlüğü, tema ve sanal makine profili kaydedilmeli. Karşılaştırma için üç düzen kullanılabilir: dosya penceresinin açık olduğu masaüstü, bağlam menüsü, dosya yöneticisinin yanındaki asistan paneli. Bu inceleme referans tarafını belgeler. Çalışan AstraOS görüntüleri ve ölçümleri test raporunda ayrıca doğrulanmalıdır.

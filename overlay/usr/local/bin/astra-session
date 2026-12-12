@@ -1,0 +1,31 @@
+#!/bin/sh
+if grep -qw astra.software=1 /proc/cmdline; then
+    export LIBGL_ALWAYS_SOFTWARE=1
+    export GSK_RENDERER=cairo
+fi
+export XDG_CURRENT_DESKTOP=AstraOS:XFCE
+export XDG_SESSION_DESKTOP=astra
+export DESKTOP_SESSION=astra
+export XDG_CONFIG_DIRS=/etc/astra/xdg:${XDG_CONFIG_DIRS:-/etc/xdg}
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    exec dbus-run-session -- "$0" "$@"
+fi
+# Allowlist the saved language before deriving any session variables.
+language_choice=$(/usr/local/lib/astra/session-language)
+case "$language_choice" in
+    tr) target_locale=tr_TR.UTF-8; LANGUAGE=tr:en ;;
+    en) target_locale=en_US.UTF-8; LANGUAGE=en ;;
+    *) target_locale= ;;
+esac
+if [ -n "$target_locale" ]; then
+    export LANGUAGE
+    if locale -a | grep -Fxiq "${target_locale%.UTF-8}.utf8"; then
+        LANG=$target_locale
+        LC_MESSAGES=$target_locale
+        export LANG LC_MESSAGES
+        unset LC_ALL
+    fi
+fi
+dbus-update-activation-environment --systemd LANGUAGE LANG LC_MESSAGES XDG_CONFIG_DIRS XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP DESKTOP_SESSION DISPLAY 2>/dev/null || true
+/usr/local/lib/astra/session-defaults
+exec xfce4-session

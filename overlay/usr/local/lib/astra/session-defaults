@@ -1,0 +1,38 @@
+#!/bin/sh
+# Keep users' choices on subsequent logins. A newly connected display gets its
+# own wallpaper preference when the session first sees it.
+set_default() {
+    if ! xfconf-query -c "$1" -p "$2" >/dev/null 2>&1; then
+        xfconf-query -c "$1" -p "$2" --create -t "$3" -s "$4"
+    fi
+}
+set_value() {
+    xfconf-query -c "$1" -p "$2" -s "$4" 2>/dev/null || xfconf-query -c "$1" -p "$2" -n -t "$3" -s "$4"
+}
+state="${XDG_CONFIG_HOME:-$HOME/.config}/astra"
+if [ ! -e "$state/session-defaults-v1" ]; then
+    mkdir -p "$state" || exit 1
+    set_value xfce4-desktop /desktop-icons/style int 0
+    set_value xfce4-desktop /desktop-menu/show bool true
+    set_value xfce4-desktop /desktop-menu/show-icons bool true
+    set_value xfce4-desktop /backdrop/single-workspace-mode bool true
+    set_value xfce4-desktop /backdrop/single-workspace-number int 0
+    set_value xfwm4 /general/workspace_count int 4
+    set_value xfwm4 /general/theme string Astra
+    set_value xfwm4 /general/title_font string 'Sans Bold 10'
+    set_value xfwm4 /general/title_alignment string left
+    set_value xfwm4 /general/button_layout string '|HMC'
+    set_value xfwm4 /general/use_compositing bool false
+    set_value xfce4-keyboard-shortcuts '/commands/default/<Primary><Super>space' string astra-ask
+    set_value xfce4-keyboard-shortcuts '/commands/custom/<Primary><Super>space' string astra-ask
+    set_value xfce4-keyboard-shortcuts '/commands/default/<Super>l' string astra-lock
+    set_value xfce4-keyboard-shortcuts '/commands/custom/<Super>l' string astra-lock
+    set_value xfce4-keyboard-shortcuts '/commands/default/<Primary><Alt>t' string astra-terminal
+    set_value xfce4-keyboard-shortcuts '/commands/custom/<Primary><Alt>t' string astra-terminal
+    touch "$state/session-defaults-v1"
+fi
+xrandr --query | awk '$2 == "connected" {print $1}' | while IFS= read -r output; do
+    prop="/backdrop/screen0/monitor$output/workspace0"
+    set_default xfce4-desktop "$prop/last-image" string /usr/share/backgrounds/astra/dawn.jpg
+    set_default xfce4-desktop "$prop/image-style" int 5
+done

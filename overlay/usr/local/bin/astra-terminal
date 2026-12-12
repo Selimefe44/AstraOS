@@ -1,0 +1,76 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+import os
+import pwd
+import sys
+
+sys.path.insert(0, "/usr/local/share/astra/context")
+from common import GLib, Gio, Gtk, error, insert_ask, tr
+import gi
+gi.require_version("Vte", "2.91")
+from gi.repository import Gdk, Vte
+
+
+def main():
+    window = Gtk.Window(title="Astra Terminal")
+    window.set_default_size(800, 460)
+    header = Gtk.HeaderBar(title="Terminal", subtitle="AstraOS", show_close_button=True)
+    window.set_titlebar(header)
+    terminal = Vte.Terminal()
+    terminal.set_scrollback_lines(4000)
+    terminal.set_mouse_autohide(True)
+    scroll = Gtk.ScrolledWindow()
+    scroll.add(terminal)
+    window.add(scroll)
+
+    def menu(event=None):
+        popup = Gtk.Menu()
+        text = terminal.get_text_selected(Vte.Format.TEXT) if terminal.get_has_selection() else ""
+        copy = Gtk.MenuItem.new_with_label(tr("Copy", "Kopyala"))
+        copy.set_sensitive(bool(text))
+        copy.connect("activate", lambda _: terminal.copy_clipboard_format(Vte.Format.TEXT))
+        popup.append(copy)
+        paste = Gtk.MenuItem.new_with_label(tr("Paste", "Yapıştır"))
+        paste.connect("activate", lambda _: terminal.paste_clipboard())
+        popup.append(paste)
+        insert_ask(popup, window, text, ["explain", "summarize", "translate"])
+        popup.attach_to_widget(terminal, None)
+        if event is None:
+            popup.popup_at_widget(terminal, Gdk.Gravity.CENTER, Gdk.Gravity.CENTER, None)
+        else:
+            popup.popup_at_pointer(event)
+        return True
+
+    def mouse(_, event):
+        return menu(event) if event.button == 3 else False
+
+    def key(_, event):
+        mods = Gdk.ModifierType
+        if event.state & mods.CONTROL_MASK and event.state & mods.SHIFT_MASK:
+            if event.keyval == Gdk.KEY_C:
+                terminal.copy_clipboard_format(Vte.Format.TEXT)
+                return True
+            if event.keyval == Gdk.KEY_V:
+                terminal.paste_clipboard()
+                return True
+        return False
+
+    terminal.connect("button-press-event", mouse)
+    terminal.connect("popup-menu", lambda *_: menu())
+    terminal.connect("key-press-event", key)
+    terminal.connect("child-exited", lambda *_: window.destroy())
+    window.connect("destroy", lambda *_: Gtk.main_quit())
+    window.show_all()
+    shell = pwd.getpwuid(os.getuid()).pw_shell or "/bin/sh"
+
+    def opened(widget, pid, failure, unused):
+        if failure:
+            error(window, failure.message)
+            window.destroy()
+    terminal.spawn_async(Vte.PtyFlags.DEFAULT, os.getcwd(), [shell], None,
+                         GLib.SpawnFlags.DEFAULT, None, None, -1, None, opened, None)
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

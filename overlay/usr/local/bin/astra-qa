@@ -1,0 +1,103 @@
+#!/usr/bin/python3
+"""Local guest QA. Run in an AstraOS test session; results are printed to stdout."""
+import argparse
+import datetime
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+
+def cpu_ticks():
+    fields = [int(item) for item in Path("/proc/stat").open().readline().split()[1:9]]
+    return sum(fields), fields[3] + fields[4]
+
+
+def memory():
+    fields = {}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        name, _, value = line.partition(":")
+        fields[name] = int(value.split()[0])
+    return {"available_mib": round(fields["MemAvailable"] / 1024, 1),
+            "used_mib": round((fields["MemTotal"] - fields["MemAvailable"]) / 1024, 1),
+            "total_mib": round(fields["MemTotal"] / 1024, 1)}
+
+
+def sample_metrics(seconds):
+    samples = []
+    start = cpu_ticks()
+    for _ in range(seconds):
+        time.sleep(1)
+        now = cpu_ticks()
+        ticks = now[0] - start[0]
+        busy = 100 * (ticks - (now[1] - start[1])) / ticks if ticks > 0 else None
+        samples.append(dict(memory(), cpu_busy_percent=round(busy, 2) if busy is not None else None))
+        start = now
+    valid = [sample["cpu_busy_percent"] for sample in samples if sample["cpu_busy_percent"] is not None]
+    return {"samples": samples, "median_busy_percent": statistics.median(valid) if valid else None,
+            "median_used_mib": statistics.median(item["used_mib"] for item in samples)}
+
+
+def marker(mode):
+    directory = Path.home() / ".local/state/astra-qa"
+    path = directory / "persistence.json"
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    if mode == "create":
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        record = {"marker": uuid.uuid4().hex, "boot": boot}
+        with path.open("x") as handle:
+            json.dump(record, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        return dict(record, path=str(path))
+    record = json.loads(path.read_text())
+    return {"marker": record["marker"], "changed_boot": record["boot"] != boot, "path": str(path)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seconds", type=int, default=10)
+    parser.add_argument("--network", action="store_true", help="Issue one anonymous HTTPS request to deb.debian.org")
+    parser.add_argument("--marker", choices=["create", "verify"])
+    args = parser.parse_args()
+    if not 1 <= args.seconds <= 3600:
+        parser.error("--seconds must be 1 to 3600")
+    info = {"time_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(), "kernel": platform.release(),
+            "uid": os.getuid(), "cpu_count": os.cpu_count(),
+            "firmware": "uefi" if Path("/sys/firmware/efi").exists() else "bios",
+            "executable_present": {name: shutil.which(name) is not None for name in
+                ["astra-desktop", "astra-ask", "astra-editor", "astra-terminal", "astra-notes", "thunar",
+                 "nmcli", "bluetoothctl", "pactl"]},
+            "display_env": bool(os.environ.get("DISPLAY"))}
+    if shutil.which("systemctl"):
+        for service in ["lightdm.service", "NetworkManager.service", "bluetooth.service"]:
+            result = subprocess.run(["systemctl", "is-active", service], capture_output=True, text=True, timeout=10)
+            info[service] = result.stdout.strip()
+    if args.network:
+        try:
+            request = urllib.request.Request("https://deb.debian.org/debian/", method="HEAD")
+            with urllib.request.urlopen(request, timeout=15) as response:
+                info["network_https"] = response.status
+        except (OSError, urllib.error.URLError) as error:
+            info["network_error"] = str(error)
+    if args.marker:
+        try:
+            info["persistence"] = marker(args.marker)
+        except (OSError, ValueError, KeyError) as error:
+            info["marker_error"] = str(error)
+    info["metrics"] = sample_metrics(args.seconds)
+    print(json.dumps(info, ensure_ascii=False, indent=2))
+    return int("marker_error" in info or "network_error" in info or
+               info.get("persistence", {}).get("changed_boot") is False)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

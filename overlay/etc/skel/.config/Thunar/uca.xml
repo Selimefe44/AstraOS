@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<actions>
+  <action>
+    <icon>astra-ask</icon>
+    <name>Ask ChatGPT</name>
+    <unique-id>1700000000000001-1</unique-id>
+    <command>astra-ask --file %f</command>
+    <description>Preview this item in Ask ChatGPT</description>
+    <description xml:lang="tr">Bu öğeyi Ask ChatGPT panelinde önizle</description>
+    <patterns>*</patterns>
+    <range>1</range>
+    <directories/><audio-files/><image-files/><text-files/><video-files/><other-files/>
+  </action>
+</actions>

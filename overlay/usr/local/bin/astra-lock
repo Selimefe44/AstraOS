@@ -1,0 +1,13 @@
+#!/bin/sh
+# Request locking only from a screen locker with a running session daemon.
+if command -v xfce4-screensaver-command >/dev/null && xfce4-screensaver-command --query >/dev/null 2>&1; then
+    exec xfce4-screensaver-command --lock
+fi
+if command -v light-locker-command >/dev/null && light-locker-command --query >/dev/null 2>&1; then
+    exec light-locker-command --lock
+fi
+if command -v xscreensaver-command >/dev/null && xscreensaver-command -time >/dev/null 2>&1; then
+    exec xscreensaver-command -lock
+fi
+command -v xmessage >/dev/null && xmessage 'AstraOS: screen locker unavailable. / Ekran kilidi kullanılamıyor.'
+exit 1

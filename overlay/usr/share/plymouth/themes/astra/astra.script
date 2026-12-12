@@ -1,0 +1,31 @@
+Window.SetBackgroundTopColor(0.059, 0.075, 0.106);
+Window.SetBackgroundBottomColor(0.090, 0.118, 0.161);
+image = Image("mark.png");
+mark = Sprite(image);
+mark.SetX(Window.GetWidth() / 2 - image.GetWidth() / 2);
+mark.SetY(Window.GetHeight() / 2 - image.GetHeight() / 2);
+mark.SetOpacity(0.2);
+frame = 0;
+fun refresh() {
+    global.frame = global.frame + 1;
+    mark.SetOpacity(0.77 - 0.23 * Math.Cos(global.frame * 0.04));
+}
+Plymouth.SetRefreshFunction(refresh);
+prompt = Sprite();
+prompt.SetZ(10);
+fun show_prompt(label, value) {
+    text = Image.Text(label + " " + value, 1, 1, 1);
+    prompt.SetImage(text);
+    prompt.SetX(Window.GetWidth() / 2 - text.GetWidth() / 2);
+    prompt.SetY(mark.GetY() + image.GetHeight() + 24);
+    prompt.SetOpacity(1);
+}
+fun password(label, bullets) {
+    stars = "";
+    for (i = 0; i < bullets; i++) stars += "*";
+    show_prompt(label, stars);
+}
+fun normal() { prompt.SetOpacity(0); }
+Plymouth.SetDisplayNormalFunction(normal);
+Plymouth.SetDisplayPasswordFunction(password);
+Plymouth.SetDisplayQuestionFunction(show_prompt);

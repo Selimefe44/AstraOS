@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Astra Editor
+Name[tr]=Astra Editör
+Exec=astra-editor %f
+Icon=accessories-text-editor
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/x-python;text/x-c;text/x-c++;application/json;application/xml;

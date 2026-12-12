@@ -1,0 +1,233 @@
+#!/usr/bin/python3
+"""AstraOS's local preview and browser handoff for Ask ChatGPT."""
+import argparse
+import json
+import locale
+import os
+import stat
+import sys
+from itertools import islice
+from pathlib import Path
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk
+
+LOGIN = "https://chatgpt.com/auth/login"
+LIMIT = 65536
+ACTIONS = {
+    "explain": ("Explain", "Açıkla"),
+    "summarize": ("Summarize", "Özetle"),
+    "translate": ("Translate", "Çevir"),
+    "edit": ("Edit", "Düzenle"),
+    "review": ("Review", "İncele"),
+    "fix": ("Fix", "Düzelt"),
+}
+
+
+def turkish():
+    try:
+        data = json.loads((Path.home() / ".config/astra/desktop.json").read_text())
+        if isinstance(data, dict) and data.get("language") in ("tr", "en"):
+            return data["language"] == "tr"
+    except (OSError, ValueError):
+        pass
+    return (locale.getlocale()[0] or "").startswith("tr")
+
+
+def safe_name(value):
+    # Keep menu/preview content on the displayed line, including unusual filenames.
+    return "".join(c if c.isprintable() else "�" for c in value)
+
+
+class Ask(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.astraos.AskChatGPT",
+                         flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.window = None
+        self.tr = turkish()
+
+    def T(self, en, tr):
+        return tr if self.tr else en
+
+    def do_command_line(self, command):
+        payload = json.loads(command.get_arguments()[1])
+        if payload["kind"] == "open":
+            self.do_activate()
+        else:
+            self.receive(payload)
+        return 0
+
+    def do_activate(self):
+        self.ensure_window()
+        self.window.deiconify()
+        self.window.present()
+
+    def label(self, message):
+        widget = Gtk.Label(label=message, xalign=0)
+        widget.set_line_wrap(True)
+        return widget
+
+    def ensure_window(self):
+        if self.window:
+            return
+        w = self.window = Gtk.ApplicationWindow(application=self, title="Ask ChatGPT")
+        w.set_icon_name("astra-ask")
+        w.set_resizable(True)
+        w.connect("destroy", self.clear_window)
+        style = Gtk.CssProvider()
+        style.load_from_data(b"""
+            .astra-ask headerbar .title { font-family: 'DejaVu Serif'; font-weight: bold; font-size: 17px; }
+            .astra-ask headerbar { background-image: none; border-bottom: 2px solid #7eb69f; }
+            .astra-ask .suggested-action { background-image: none; background-color: #235646; color: white; }
+            .astra-ask button { min-height: 29px; border-radius: 8px; }
+            .astra-ask scrolledwindow { border-radius: 8px; }
+        """)
+        Gtk.StyleContext.add_provider_for_screen(w.get_screen(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        w.get_style_context().add_class("astra-ask")
+        header = Gtk.HeaderBar(title="Ask ChatGPT")
+        header.set_subtitle("AstraOS")
+        header.pack_start(Gtk.Image.new_from_icon_name("astra-ask", Gtk.IconSize.LARGE_TOOLBAR))
+        header.set_show_close_button(True)
+        header.set_decoration_layout(":minimize,close")
+        w.set_titlebar(header)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, border_width=16)
+        w.add(box)
+        intro = self.label(self.T("Review what you want to share.", "Paylaşmak istediğin içeriği gözden geçir."))
+        box.pack_start(intro, False, False, 0)
+        self.action = Gtk.ComboBoxText()
+        for name, pair in ACTIONS.items():
+            self.action.append(name, pair[int(self.tr)])
+        self.action.set_active_id("explain")
+        box.pack_start(self.action, False, False, 0)
+        self.preview = Gtk.TextView()
+        self.preview.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.preview.set_left_margin(10)
+        self.preview.set_right_margin(10)
+        self.preview.set_top_margin(10)
+        self.preview.set_bottom_margin(10)
+        self.preview.get_accessible().set_name(self.T("Editable preview", "Düzenlenebilir önizleme"))
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_shadow_type(Gtk.ShadowType.IN)
+        scroll.add(self.preview)
+        box.pack_start(scroll, True, True, 0)
+        self.hint = self.label("")
+        box.pack_start(self.hint, False, False, 0)
+        self.copy = Gtk.Button(label=self.T("Approve and copy prompt", "Onayla ve istemi kopyala"))
+        self.copy.connect("clicked", self.copy_prompt)
+        self.preview.get_buffer().connect("changed", self.update_copy)
+        box.pack_start(self.copy, False, False, 0)
+        go = Gtk.Button(label=self.T("Open ChatGPT sign-in ↗", "ChatGPT girişini aç ↗"))
+        go.get_style_context().add_class("suggested-action")
+        go.connect("clicked", self.open_login)
+        box.pack_start(go, False, False, 0)
+        self.status = self.label("")
+        box.pack_start(self.status, False, False, 0)
+        self.set_hint(False)
+        self.update_copy(self.preview.get_buffer())
+        display = w.get_display()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        area = monitor.get_workarea()
+        width = min(426, max(260, area.width - 24))
+        height = min(740, max(300, area.height - 48))
+        w.set_default_size(width, height)
+        w.move(area.x + area.width - width - 12, area.y + 12)
+        w.show_all()
+
+    def clear_window(self, *_):
+        self.window = None
+
+    def set_hint(self, attachment):
+        message = self.T(
+            "Paste the approved prompt in ChatGPT and choose Send there.",
+            "Onayladığın istemi ChatGPT’ye yapıştırıp orada Gönder’e bas.")
+        if attachment:
+            message += " " + self.T(
+                "To share file contents, attach the file yourself in ChatGPT.",
+                "Dosyanın içeriğini paylaşmak için dosyayı ChatGPT’de kendin ekle.")
+        self.hint.set_text(message)
+
+    def receive(self, payload):
+        self.ensure_window()
+        if payload["kind"] == "text":
+            self.action.set_active_id(payload["action"])
+            self.preview.get_buffer().set_text(payload["text"])
+            self.set_hint(False)
+        elif payload["kind"] == "file":
+            self.file_preview(Path(payload["path"]))
+        self.status.set_text("")
+        self.do_activate()
+
+    def file_preview(self, path):
+        name = safe_name(path.name or "/")
+        self.action.set_active_id("explain")
+        try:
+            info = path.lstat()
+            if stat.S_ISDIR(info.st_mode):
+                with os.scandir(path) as contents:
+                    entries = [safe_name(e.name) for e in islice(contents, 61)]
+                names = sorted(entries[:60])
+                if len(entries) > 60:
+                    names.append("…")
+                summary = self.T("Folder", "Klasör") + ": " + name + "\n" + "\n".join(names)
+                self.set_hint(False)
+            else:
+                summary = self.T("File", "Dosya") + ": " + name
+                if stat.S_ISREG(info.st_mode):
+                    summary += "\n" + self.T("Size", "Boyut") + f": {info.st_size} B"
+                self.set_hint(stat.S_ISREG(info.st_mode))
+        except OSError:
+            summary = name
+            self.set_hint(False)
+        self.preview.get_buffer().set_text(summary)
+
+    def update_copy(self, buf):
+        self.copy.set_sensitive(buf.get_char_count() > 0)
+
+    def copy_prompt(self, *_):
+        buf = self.preview.get_buffer()
+        body = buf.get_text(*buf.get_bounds(), False)
+        text = self.action.get_active_text() + ":\n\n" + body
+        cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        cb.set_text(text, -1)
+        self.status.set_text(self.T("Copied. Paste in the official ChatGPT tab.", "Kopyalandı. Resmî ChatGPT sekmesine yapıştır."))
+
+    def open_login(self, *_):
+        try:
+            Gtk.show_uri_on_window(self.window, LOGIN, Gdk.CURRENT_TIME)
+            self.status.set_text(self.T("Continue in your browser.", "Tarayıcında devam et."))
+        except GLib.Error:
+            self.status.set_text(self.T("Open this address in your browser: ", "Bu adresi tarayıcında aç: ") + LOGIN)
+
+
+def parse_input():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--file", metavar="PATH")
+    source.add_argument("--stdin", action="store_true")
+    parser.add_argument("--action", choices=ACTIONS, default="explain")
+    args = parser.parse_args()
+    if args.file:
+        return {"kind": "file", "path": os.path.abspath(args.file)}
+    if args.stdin:
+        data = sys.stdin.buffer.read(LIMIT + 1)
+        if len(data) > LIMIT:
+            parser.error("selection exceeds 64 KiB")
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            parser.error("selection must be UTF-8")
+        if "\0" in text:
+            parser.error("selection contains binary data")
+        return {"kind": "text", "action": args.action, "text": text}
+    return {"kind": "open"}
+
+
+def main():
+    payload = parse_input()
+    return Ask().run([sys.argv[0], json.dumps(payload)])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

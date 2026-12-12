@@ -1,0 +1,25 @@
+# Performans ölçümleri
+
+QEMU 10, TCG yazılım öykünmesi ve standart VGA kullanıldı. Bulut ortamının toplam işlemci kotası 2 çekirdek, bellek sınırı 8 GiB. Konukta yapılandırılan işlemci ve bellek değerleri donanım hızını temsil etmiyor. İki makinenin eşzamanlı ilk açılış süreleri karşılaştırma için kullanılmadı.
+
+`astra-qa` her saniye /proc/meminfo ve /proc/stat dosyalarını okur. Kullanılan RAM, MemTotal−MemAvailable olarak hesaplanır. İşlemci yüzdesi iki örnek arasındaki tüm çekirdeklerin toplam zamanından boşta ve G/Ç bekleme sürelerinin çıkarılmasıyla hesaplanır. Bellek ölçümü çekirdek, Live katman, terminal, grafik oturumu ve ölçüm sürecini de içerir.
+
+| Kalıp | Profil | Örnek | Ortanca RAM | Ortanca CPU |
+| --- | --- | --- | --- | --- |
+| İlk derleme | 2 vCPU, 4 GiB BIOS | 5 sn | 688,9 MiB | %0,5 |
+| Kurulum deneyi, Live | [2 vCPU, 4 GiB BIOS](screenshots/bios-metrics2.png) | 15 sn | 671,0 MiB | %0,5 |
+| Kurulum deneyi, Live | [4 vCPU, 8 GiB UEFI](screenshots/uefi-metrics2.png) | 15 sn | 695,0 MiB | %0,5 |
+| Kurulu sistem | [2 vCPU, 4 GiB BIOS](screenshots/reboot.png) | 10 sn | 633,7 MiB | %0,75 |
+
+İlk ölçüm masaüstü açıldıktan sonra terminal açıkken alındı. Tarayıcı ve kurucu çalışmıyordu. Bu kısa ölçümde 1 GB hedefi sağlandı. [Ölçüm ekranı](screenshots/bios-qa2.png)
+
+Kare süresi ve giriş gecikmesi için fiziksel ölçüm alınmadı. TCG altında uygulamaların ilk açılışı saniyeler sürebiliyor. X11 bileşiminin varsayılan olarak kapalı olması ve performans modunun GTK animasyonlarını azaltması eski donanım için seçilen önlemler.
+
+## Teslim edilen ISO
+
+| Konuk | İlk RAM | İlk CPU | 4 sa 3 dk sonra RAM | 4 sa 3 dk sonra CPU |
+| --- | --- | --- | --- | --- |
+| [BIOS, 2 çekirdek, 4 GiB](screenshots/final-bios-after4h.png) | 673,5 MiB | %0,51 | 695,0 MiB | %0,5 |
+| [UEFI, 4 çekirdek, 8 GiB](screenshots/final-uefi-after4h.png) | 706,0 MiB | %0,375 | 734,8 MiB | %0,5 |
+
+Her hücre 10 saniyelik ölçümün ortancasıdır. İki makine aynı ISO ile aynı anda açık kaldı. İkinci ölçüm ekran kilidi açıldıktan sonra yapıldı. İlk ve son örneklerin tamamı 1 GB hedefinin altında kaldı. Bu iki örnek aradaki en yüksek kullanım için bir sınır vermez. Gerçek bilgisayar performansı, kullanılan ekran kartına ve sürücülere göre değişebilir.

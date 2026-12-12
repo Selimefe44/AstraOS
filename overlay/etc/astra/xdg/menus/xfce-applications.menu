@@ -1,0 +1,14 @@
+<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN" "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">
+<Menu>
+  <Name>Xfce</Name>
+  <MergeFile>/etc/xdg/menus/xfce-applications.menu</MergeFile>
+  <Include><Filename>astra-ask.desktop</Filename></Include>
+  <Layout>
+    <Filename>astra-ask.desktop</Filename>
+    <Separator/>
+    <Filename>xfce4-file-manager.desktop</Filename>
+    <Filename>xfce4-web-browser.desktop</Filename>
+    <Separator/>
+    <Merge type="all"/>
+  </Layout>
+</Menu>
