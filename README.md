@@ -1,4 +1,7 @@
-# AstraOS 0.1 • amd64
+# AstraOS
+An OS made by me and GPT 6.3 Astra
+
+## AstraOS 0.1 • amd64
 
 AstraOS, eski dizüstü bilgisayarlar için Debian 13 tabanlı bir Linux dağıtımıdır. Xfwm4 pencereleri yönetir. AstraOS görev çubuğu, bildirim merkezi, notlar, editör, terminal ve Ask ChatGPT paneli yerel GTK uygulamalarıdır.
 
