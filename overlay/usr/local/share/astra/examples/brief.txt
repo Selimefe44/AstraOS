@@ -1,0 +1,13 @@
+AstraOS   /   Satış incelemesi   ·   Sales review
+
+Örnek veriler   /   Fictional data
+----------------------------------
+İki dönemi karşılaştır. Hangi şehirde satışlar azaldı?
+Compare the quarters. Which city saw a drop in sales?
+
+1. sales-q2.csv  →  Grafik / Chart
+2. sales-q3.csv  →  Grafik / Chart
+3. Şehir / City   ×   Satış / Sales
+
+Kendi notların için Kaydet'i kullan.
+Use Save to keep your own copy.

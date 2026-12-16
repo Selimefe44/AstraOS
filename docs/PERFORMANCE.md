@@ -1,4 +1,10 @@
-# Performans ölçümleri
+# AstraOS 0.2 performans ölçümü
+
+4 vCPU, 8 GiB, UEFI, QEMU TCG ve 1280 × 800 çözünürlükteki İngilizce Live masaüstünde yalnızca terminal açıkken `astra-qa --seconds 10` çalıştırıldı. Ortanca RAM kullanımı **694,7 MiB**, konuk içindeki ortanca CPU kullanımı **%0,375** idi. [Ekran görüntüsü](screenshots/v02-metrics.png)
+
+Bu kısa örnekte 1 GiB hedefi sağlandı. Tarayıcı, grafik uygulaması, fiziksel donanım ve uzun süreli kullanım için ölçüm yapılmadı.
+
+# AstraOS 0.1 performans ölçümleri
 
 QEMU 10, TCG yazılım öykünmesi ve standart VGA kullanıldı. Bulut ortamının toplam işlemci kotası 2 çekirdek, bellek sınırı 8 GiB. Konukta yapılandırılan işlemci ve bellek değerleri donanım hızını temsil etmiyor. İki makinenin eşzamanlı ilk açılış süreleri karşılaştırma için kullanılmadı.
 

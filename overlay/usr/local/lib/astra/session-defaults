@@ -19,7 +19,7 @@ if [ ! -e "$state/session-defaults-v1" ]; then
     set_value xfce4-desktop /backdrop/single-workspace-number int 0
     set_value xfwm4 /general/workspace_count int 4
     set_value xfwm4 /general/theme string Astra
-    set_value xfwm4 /general/title_font string 'Sans Bold 10'
+    set_value xfwm4 /general/title_font string 'Sans Bold 9'
     set_value xfwm4 /general/title_alignment string left
     set_value xfwm4 /general/button_layout string '|HMC'
     set_value xfwm4 /general/use_compositing bool false
@@ -29,10 +29,14 @@ if [ ! -e "$state/session-defaults-v1" ]; then
     set_value xfce4-keyboard-shortcuts '/commands/custom/<Super>l' string astra-lock
     set_value xfce4-keyboard-shortcuts '/commands/default/<Primary><Alt>t' string astra-terminal
     set_value xfce4-keyboard-shortcuts '/commands/custom/<Primary><Alt>t' string astra-terminal
+    set_default xfce4-keyboard-shortcuts '/commands/custom/<Super>e' string astra-files
     touch "$state/session-defaults-v1"
 fi
-xrandr --query | awk '$2 == "connected" {print $1}' | while IFS= read -r output; do
+xrandr --query | awk '$2 == "connected" {split($3 == "primary" ? $4 : $3, a, /[x+]/)
+    ratio = a[2] ? a[1] / a[2] : 1.77
+    print $1, (ratio < 1.46 ? "dawn-classic" : ratio < 1.69 ? "dawn-wide" : "dawn")
+}' | while read -r output art; do
     prop="/backdrop/screen0/monitor$output/workspace0"
-    set_default xfce4-desktop "$prop/last-image" string /usr/share/backgrounds/astra/dawn.jpg
+    set_default xfce4-desktop "$prop/last-image" string "/usr/share/backgrounds/astra/$art.jpg"
     set_default xfce4-desktop "$prop/image-style" int 5
 done

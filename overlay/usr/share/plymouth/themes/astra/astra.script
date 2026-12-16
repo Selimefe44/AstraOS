@@ -1,14 +1,17 @@
-Window.SetBackgroundTopColor(0.059, 0.075, 0.106);
-Window.SetBackgroundBottomColor(0.090, 0.118, 0.161);
+Window.SetBackgroundTopColor(0.016, 0.033, 0.053);
+Window.SetBackgroundBottomColor(0.026, 0.050, 0.078);
 image = Image("mark.png");
 mark = Sprite(image);
 mark.SetX(Window.GetWidth() / 2 - image.GetWidth() / 2);
 mark.SetY(Window.GetHeight() / 2 - image.GetHeight() / 2);
-mark.SetOpacity(0.2);
+rail = Sprite(Image("rail.png"));
+rail.SetPosition(Window.GetWidth() / 2 - 90, mark.GetY() + 150, 2);
+beam = Sprite(Image("beam.png"));
+beam.SetPosition(rail.GetX(), rail.GetY(), 3);
 frame = 0;
 fun refresh() {
     global.frame = global.frame + 1;
-    mark.SetOpacity(0.77 - 0.23 * Math.Cos(global.frame * 0.04));
+    beam.SetX(rail.GetX() + 66 - 66 * Math.Cos(global.frame * 0.055));
 }
 Plymouth.SetRefreshFunction(refresh);
 prompt = Sprite();

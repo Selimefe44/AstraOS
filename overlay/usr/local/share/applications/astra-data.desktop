@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Astra Data
+Name[tr]=Astra Veri
+Comment=View CSV tables and charts
+Comment[tr]=CSV tablolarını ve grafiklerini görüntüle
+Exec=astra-data %f
+Icon=x-office-spreadsheet
+Terminal=false
+MimeType=text/csv;text/tab-separated-values;
+Categories=Office;DataVisualization;

@@ -1,3 +1,29 @@
+# AstraOS 0.2 doğrulama raporu
+
+Kalıp 3.640.524.800 bayt. SHA-256 değeri `a7b93667bfcdee9f2b0a02ba1ac4c18efca9030c9edb05cd1ebfdaca39d4bd51`.
+
+## Derleme ve arayüz
+
+- 0.1 kalıbından yeni bir SquashFS katmanı üretildi. `tests/check-image.py` 166 normal dosya, izinler, sembolik bağlantılar, BIOS ve EFI katalogları, açılış menüleri ve katman özetlerini doğruladı. Bulutta HTTP üzerinden baştan sona okunan dosyanın özeti de aynı çıktı.
+- `bash tests/desktop-suite.sh` yalıtılmış Xvfb ekranlarında ve ayrı oturum veri yollarında çalışır. Bağımlılıklar betiğin başında. 800×600, 1024×768 ve 1366×768 boyutlarında görev çubuğu, pencere listesi, çalışma alanları, ayarlar, bildirim merkezi ve asistan pencere sınırları sınandı.
+- İlk testlerde hızlı ardışık çalışma alanı değişikliklerinde 800×600 denetimi zaman zaman başarısız oldu. Test artık pencere boyutunun uygulanmasını ve ilk odağı bekliyor. Çalışma alanı geçişleri 250 ms arayla sınandı. Son tam test dizisi geçti. Daha hızlı geçişlerin her zaman güvenilir olduğu doğrulanmadı.
+- `tests/data-smoke.py` sütun gruplama, sayısal dönüşüm, boş ve bozuk CSV girdileri, tablo ve grafik seçimini denetler. `tests/files-smoke.py` arama, gezinme, açılacak uygulama ve yerel soru kutusunu sınar.
+- `tests/test-ask.py` Dosyalar, seçili CSV satırı, editör, notlar ve VTE terminalinden tek bir panele aktarımı, paylaşım öncesinde panonun korunmasını ve onayla kopyalamayı sınadı. Tarayıcı açma çağrısı testte taklit edilerek URL denetlendi. Gerçek hesapla oturum açılmadı.
+
+## QEMU • Live oturum
+
+**BIOS, 2 sanal işlemci, 4 GiB, 1280 × 800, Türkçe.** ISO üzerinde [açılış](docs/screenshots/v02-splash.png) ve [masaüstü](docs/screenshots/v02-desktop.png) görüntülendi. Alt çubuktan Dosyalar ve Ask ChatGPT açıldı. Örnekler klasöründe sales-q3.csv için [sağ tık](docs/screenshots/v02-menu.png) ve [yerel soru kutusu](docs/screenshots/v02-question.png) çalıştı. Enter ile dosya adı, boyut ve soru sağdaki taslağa geçti. Herhangi bir veri gönderilmedi.
+
+[Tablo](docs/screenshots/v02-table.png) beş şehir ve üç sütun gösterdi. [Sütun](docs/screenshots/v02-chart.png) ve [çizgi](docs/screenshots/v02-line.png) aynı dosyadan oluşturuldu. brief.txt açıldığında [satır numaralı editör](docs/screenshots/v02-editor.png) görüntülendi. İlk denemelerde görülen çift panel başlığı ve grafik ile panelin çakışması düzeltildi. Son görüntüler güncel kalıptan alındı.
+
+**UEFI, 4 sanal işlemci, 8 GiB, 1280 × 800, İngilizce.** Aynı kalıp ikinci bir QEMU makinesinde açıldı. Ctrl + Alt + T ile terminal açıldı. [Kaynak ölçümü](docs/screenshots/v02-metrics.png) ve [Live oturum uyarısı](docs/screenshots/v02-live.png) doğrulandı. Makineler sırayla çalıştırıldı ve test sonunda QEMU üzerinden sonlandırıldı. Konuk içinden kapatma bu denemede ölçülmedi.
+
+## Kapsam
+
+Bu sürüm için fiziksel donanım, VirtualBox, kurulum, yeniden başlatma sonrası kalıcılık ve uzun süreli kararlılık doğrulanmadı. Alt bölümdeki kurulum ve performans sonuçları önceki kalıplara aittir.
+
+---
+
 # AstraOS 0.1 doğrulama raporu
 
 Testler izole bulutta yapıldı. KVM erişimi yoktu. Sistem testleri QEMU 10 TCG altında, bileşen testleri ise ayrı Xvfb ve D-Bus oturumlarında yapıldı. Fiziksel disk veya USB aygıtı konuklara bağlanmadı.

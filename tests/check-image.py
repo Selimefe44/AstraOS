@@ -15,7 +15,7 @@ assert actual == expected
 print("ISO SHA-256", actual)
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
-    args = ['xorriso', '-osirrox', 'on', '-indev', image, '-report_el_torito', 'plain']
+    args = ['xorriso', '-osirrox', 'on', '-indev', 'stdio:' + str(image), '-report_el_torito', 'plain']
     for name in ('live/zz-astra.squashfs', 'sha256sum.txt', 'boot/grub/grub.cfg',
                  'isolinux/isolinux.cfg', 'live/astra-splash.gz'):
         args.extend(['-extract', '/' + name, root / Path(name).name])

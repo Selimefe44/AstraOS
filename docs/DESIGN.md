@@ -1,6 +1,19 @@
 # AstraOS görsel referans incelemesi
 
-## Kaynakların doğrulanması
+## 0.2 · Tam klipten uygulamaya
+
+[Claude Fable 5.2 builds an operating system from scratch](https://youtu.be/vVy0BRouX6E) videosunun kullanıcı tarafından sağlanan 1920 × 1080, 25 fps, yaklaşık 38 saniyelik kopyası incelendi. Yönetmen bazı bölümleri hızlandırmış. Geçiş süresi ve uygulama hızı bu görüntülerden ölçülmedi. Videodan piksel, logo veya medya dosyası dağıtıma eklenmedi.
+
+| Zaman | Gözlem | AstraOS 0.2 karşılığı |
+|---|---|---|
+| 6–7 sn | Koyu açılış, tırnaklı başlık ve ince turuncu çizgi | [Plymouth](screenshots/v02-splash.png) içinde Astra simgesi ve hareketli bekleme çizgisi |
+| 7–9 sn | Sol alttaki yarım güneş, eş merkezli yaylar, ince alt çubuk | [Masaüstü](screenshots/v02-desktop.png) ve dar ekranda kısayol etiketlerini gizleyen görev çubuğu |
+| 9–14 sn | Sol üstte dosya listesi, önde satır numaralı metin | Arama alanı, yer imleri, ayrıntılı liste ve durum satırlı editör |
+| 16–23 sn | Sağ tık menüsü ve imlecin yanında soruya dönüşen küçük pencere | [Bağlam sorusu](screenshots/v02-question.png) ve Enter ile yerel önizleme |
+| 25–29 sn | Sağ sütunda yardımcıların ilerleyişi | Gerçek taslak, karakter sayısı ve kopyalama durumu. Sohbet tarayıcıda yürür. Yerel ajanlar çalışmaz. |
+| 32–38 sn | Tablo, sütun ve çizgi grafikleri | [Astra Veri](screenshots/v02-chart.png) örneklerle veya kullanıcının seçtiği CSV dosyasıyla çalışır. Uygulama dağıtımla gelir. |
+
+## İlk sürümde kaynakların doğrulanması
 
 11 Aralık 2026 tarihinde iki kaynak da HTTPS üzerinden HTTP 200 verdi. Anthropic duyurusunda bir dizüstünde açılan deneysel sistem, pencereler, giriş ekranı, kurulum aracı ve yerleşik Claude açıkça anlatılıyor. İlgili paragrafın hemen ardındaki medya kaydında tam video kimliği vVy0BRouX6E. Nativefirst, John Tan imzalı ve 9 Kasım 2026 tarihli ikincil bir kaynak. Üç ekran karesi ilk elden yayımlanan klipteki görünümlerle eşleşiyor. [Anthropic](https://www.anthropic.com/claude-fable-and-mythos-5-2) · [Nativefirst](https://nativefirst.ai/blog/fable-52-operating-system-empty-folder/)
 

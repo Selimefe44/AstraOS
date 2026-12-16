@@ -1,7 +1,7 @@
-PRETTY_NAME="AstraOS 0.1 (Debian 13)"
+PRETTY_NAME="AstraOS 0.2 (Debian 13)"
 NAME=AstraOS
 ID=astraos
 ID_LIKE=debian
-VERSION_ID="0.1"
+VERSION_ID="0.2"
 VERSION_CODENAME=trixie
 DEBIAN_CODENAME=trixie

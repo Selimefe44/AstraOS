@@ -5,6 +5,7 @@ import json
 import locale
 import os
 import stat
+import subprocess
 import sys
 from itertools import islice
 from pathlib import Path
@@ -12,11 +13,12 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gio, GLib, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
 LOGIN = "https://chatgpt.com/auth/login"
 LIMIT = 65536
 ACTIONS = {
+    "ask": ("Ask", "Sor"),
     "explain": ("Explain", "Açıkla"),
     "summarize": ("Summarize", "Özetle"),
     "translate": ("Translate", "Çevir"),
@@ -26,14 +28,14 @@ ACTIONS = {
 }
 
 
-def turkish():
+def preferences():
     try:
         data = json.loads((Path.home() / ".config/astra/desktop.json").read_text())
-        if isinstance(data, dict) and data.get("language") in ("tr", "en"):
-            return data["language"] == "tr"
+        if isinstance(data, dict):
+            return data
     except (OSError, ValueError):
         pass
-    return (locale.getlocale()[0] or "").startswith("tr")
+    return {}
 
 
 def safe_name(value):
@@ -46,7 +48,10 @@ class Ask(Gtk.Application):
         super().__init__(application_id="org.astraos.AskChatGPT",
                          flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.window = None
-        self.tr = turkish()
+        prefs = preferences()
+        self.tr = prefs.get("language", (locale.getlocale()[0] or "")[:2]) == "tr"
+        self.dark = prefs.get("theme") == "dark"
+        self.reduced = bool(prefs.get("performance"))
 
     def T(self, en, tr):
         return tr if self.tr else en
@@ -64,10 +69,55 @@ class Ask(Gtk.Application):
         self.window.deiconify()
         self.window.present()
 
-    def label(self, message):
+    @staticmethod
+    def styled(widget, name):
+        widget.get_style_context().add_class(name)
+        return widget
+
+    def label(self, message, style="minor"):
         widget = Gtk.Label(label=message, xalign=0)
         widget.set_line_wrap(True)
-        return widget
+        widget.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        return self.styled(widget, style)
+
+    def apply_style(self):
+        palette = (
+            ("#162831", "#1c323f", "#edf6fa", "#adbec6", "#425965", "#29424f", "#f6a469")
+            if self.dark else
+            ("#f5f8f9", "#ffffff", "#193649", "#506675", "#b9cdd5", "#e1edf2", "#c27039"))
+        css = """
+        .astra-ask, .astra-ask headerbar {
+            background: BASE; color: INK; box-shadow: none; font-size: 13px;
+        }
+        .astra-ask decoration { border-radius: 0; box-shadow: none; margin: 1px; background: BASE; border-left: 1px solid EDGE; }
+        .astra-ask headerbar { border: none; border-radius: 0; padding: 4px 8px; min-height: 34px; }
+        .astra-ask .mast { font: bold 18px 'DejaVu Serif'; }
+        .astra-ask .body { padding: 0 12px 8px; }
+        .astra-ask .sheet { background: PAPER; border: 1px solid EDGE; border-radius: 6px; }
+        .astra-ask .section { font-size: 12px; font-weight: bold; }
+        .astra-ask .minor, .astra-ask .footer { font-size: 12px; color: MUTED; }
+        .astra-ask .dot { color: ACCENT; }
+        .astra-ask .sheet textview, .astra-ask .sheet textview text { background: PAPER; color: INK; }
+        .astra-ask .sheet textview text selection { color: PAPER; background: INK; }
+        .astra-ask .sheet textview { font-size: 14px; caret-color: INK; }
+        .astra-ask separator { background: EDGE; min-height: 1px; }
+        .astra-ask button { background: transparent; color: INK; border-radius: 4px;
+            box-shadow: none; text-shadow: none; border: 1px solid transparent;
+            padding: 2px 5px; min-height: 22px; min-width: 16px; }
+        .astra-ask button:hover { background: TINT; }
+        .astra-ask .sheet button, .astra-ask .link { font-weight: bold; font-size: 12px; }
+        .astra-ask .sheet button.confirm { border-color: EDGE; background: TINT; }
+        .astra-ask .sheet button.confirm:hover { background: INK; color: PAPER; }
+        .astra-ask button:disabled { opacity: 0.50; }
+        .astra-ask .footer { border-top: 1px solid EDGE; padding: 10px 12px 6px; }
+        .astra-ask .footer button { font-size: 11px; padding: 3px 1px; }
+        """
+        for key, value in zip(("BASE", "PAPER", "INK", "MUTED", "EDGE", "TINT", "ACCENT"), palette):
+            css = css.replace(key, value)
+        style = Gtk.CssProvider()
+        style.load_from_data(css.encode())
+        Gtk.StyleContext.add_provider_for_screen(self.window.get_screen(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        Gtk.Settings.get_default().set_property("gtk-enable-animations", not self.reduced)
 
     def ensure_window(self):
         if self.window:
@@ -76,31 +126,41 @@ class Ask(Gtk.Application):
         w.set_icon_name("astra-ask")
         w.set_resizable(True)
         w.connect("destroy", self.clear_window)
-        style = Gtk.CssProvider()
-        style.load_from_data(b"""
-            .astra-ask headerbar .title { font-family: 'DejaVu Serif'; font-weight: bold; font-size: 17px; }
-            .astra-ask headerbar { background-image: none; border-bottom: 2px solid #7eb69f; }
-            .astra-ask .suggested-action { background-image: none; background-color: #235646; color: white; }
-            .astra-ask button { min-height: 29px; border-radius: 8px; }
-            .astra-ask scrolledwindow { border-radius: 8px; }
-        """)
-        Gtk.StyleContext.add_provider_for_screen(w.get_screen(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        w.get_style_context().add_class("astra-ask")
-        header = Gtk.HeaderBar(title="Ask ChatGPT")
-        header.set_subtitle("AstraOS")
-        header.pack_start(Gtk.Image.new_from_icon_name("astra-ask", Gtk.IconSize.LARGE_TOOLBAR))
+        self.styled(w, "astra-ask")
+        self.apply_style()
+        header = Gtk.HeaderBar()
+        header.pack_start(self.label("Ask ChatGPT", "mast"))
         header.set_show_close_button(True)
         header.set_decoration_layout(":minimize,close")
         w.set_titlebar(header)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, border_width=16)
-        w.add(box)
-        intro = self.label(self.T("Review what you want to share.", "Paylaşmak istediğin içeriği gözden geçir."))
-        box.pack_start(intro, False, False, 0)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        w.add(root)
+        page = Gtk.ScrolledWindow()
+        page.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        root.pack_start(page, True, True, 0)
+        box = self.styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8), "body")
+        page.add(box)
+
+        top = Gtk.Box(spacing=6)
+        top.add(self.label("●", "dot"))
+        top.add(self.label(self.T("Local draft", "Yerel taslak"), "section"))
+        self.counter = self.label("")
+        top.pack_end(self.counter, False, False, 0)
+        box.add(top)
+        sheet = self.styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "sheet")
+        box.add(sheet)
+        bar = Gtk.Box(spacing=4, border_width=4)
         self.action = Gtk.ComboBoxText()
         for name, pair in ACTIONS.items():
             self.action.append(name, pair[int(self.tr)])
-        self.action.set_active_id("explain")
-        box.pack_start(self.action, False, False, 0)
+        self.action.set_active_id("ask")
+        self.action.get_accessible().set_name(self.T("Prompt action", "İstem türü"))
+        bar.add(self.action)
+        clear = Gtk.Button(label=self.T("Clear", "Temizle"))
+        clear.connect("clicked", self.reset)
+        bar.pack_end(clear, False, False, 0)
+        sheet.add(bar)
+        sheet.add(Gtk.Separator())
         self.preview = Gtk.TextView()
         self.preview.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         self.preview.set_left_margin(10)
@@ -109,43 +169,104 @@ class Ask(Gtk.Application):
         self.preview.set_bottom_margin(10)
         self.preview.get_accessible().set_name(self.T("Editable preview", "Düzenlenebilir önizleme"))
         scroll = Gtk.ScrolledWindow()
-        scroll.set_shadow_type(Gtk.ShadowType.IN)
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroll.add(self.preview)
-        box.pack_start(scroll, True, True, 0)
-        self.hint = self.label("")
-        box.pack_start(self.hint, False, False, 0)
-        self.copy = Gtk.Button(label=self.T("Approve and copy prompt", "Onayla ve istemi kopyala"))
+        overlay = Gtk.Overlay()
+        overlay.add(scroll)
+        self.placeholder = self.label(self.T("Write a question or select text in an app and choose Ask ChatGPT.",
+                                            "Sorunu yaz veya bir uygulamada metin seçip Ask ChatGPT’ye tıkla."))
+        self.placeholder.set_margin_start(13)
+        self.placeholder.set_margin_end(10)
+        self.placeholder.set_margin_top(10)
+        self.placeholder.set_valign(Gtk.Align.START)
+        overlay.add_overlay(self.placeholder)
+        overlay.set_overlay_pass_through(self.placeholder, True)
+        sheet.add(overlay)
+        sheet.add(Gtk.Separator())
+        self.copy = self.styled(Gtk.Button(label=self.T("Approve and copy prompt", "Onayla ve istemi kopyala")), "confirm")
         self.copy.connect("clicked", self.copy_prompt)
-        self.preview.get_buffer().connect("changed", self.update_copy)
-        box.pack_start(self.copy, False, False, 0)
-        go = Gtk.Button(label=self.T("Open ChatGPT sign-in ↗", "ChatGPT girişini aç ↗"))
-        go.get_style_context().add_class("suggested-action")
+        row = Gtk.Box(border_width=6)
+        row.pack_start(self.copy, True, True, 0)
+        sheet.add(row)
+        self.status = self.label("", "section")
+        box.add(self.status)
+        go = self.styled(Gtk.Button(label=self.T("Open ChatGPT sign-in", "ChatGPT girişini aç")), "link")
+        go.set_image(Gtk.Image.new_from_icon_name("external-link-symbolic" if Gtk.IconTheme.get_default().has_icon("external-link-symbolic") else "go-next-symbolic", Gtk.IconSize.MENU))
+        go.set_image_position(Gtk.PositionType.RIGHT)
+        go.set_always_show_image(True)
+        go.set_halign(Gtk.Align.START)
         go.connect("clicked", self.open_login)
-        box.pack_start(go, False, False, 0)
-        self.status = self.label("")
-        box.pack_start(self.status, False, False, 0)
+        box.add(go)
+        self.hint = self.label("")
+        box.add(self.hint)
         self.set_hint(False)
-        self.update_copy(self.preview.get_buffer())
+
+        footer = self.styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5), "footer")
+        footer.add(self.label(self.T("On this computer", "Bu bilgisayarda"), "section"))
+        apps = Gtk.Box(homogeneous=True)
+        for tool, icon, label in (
+            ("files", "folder-symbolic", self.T("Files", "Dosyalar")),
+            ("notes", "document-new-symbolic", self.T("Notes", "Notlar")),
+            ("editor", "document-edit-symbolic", self.T("Editor", "Editör")),
+            ("data", "view-grid-symbolic", self.T("Data", "Veriler")),
+        ):
+            btn = Gtk.Button(label=label)
+            btn.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU))
+            btn.set_image_position(Gtk.PositionType.TOP)
+            btn.set_always_show_image(True)
+            btn.connect("clicked", self.launch, tool)
+            apps.pack_start(btn, True, True, 0)
+        footer.add(apps)
+        root.pack_end(footer, False, False, 0)
+
+        buf = self.preview.get_buffer()
+        buf.connect("changed", self.update_copy)
+        self.action.connect("changed", lambda *_: self.update_copy(buf))
         display = w.get_display()
         monitor = display.get_primary_monitor() or display.get_monitor(0)
         area = monitor.get_workarea()
-        width = min(426, max(260, area.width - 24))
-        height = min(740, max(300, area.height - 48))
-        w.set_default_size(width, height)
-        w.move(area.x + area.width - width - 12, area.y + 12)
+        width = min(384, max(308, round(area.width / 4)))
+        height = area.height
+        scroll.set_min_content_height(min(240, max(94, round(height * 0.29))))
+        # GTK's client size excludes header and resize handles. Account for
+        # both so that the shelf never obscures the bottom row.
+        w.set_default_size(width, max(180, height - 52))
+        w.move(area.x + area.width - width, area.y)
         w.show_all()
+        def align():
+            if w.get_window():
+                frame = w.get_window().get_frame_extents()
+                client = w.get_size()
+                w.resize(width, max(180, height - (frame.height - client.height)))
+                w.move(area.x + area.width - width, area.y)
+            return GLib.SOURCE_REMOVE
+        GLib.idle_add(align)
+        self.preview.grab_focus()
+        self.update_copy(buf)
+
+    def launch(self, _, tool):
+        try:
+            subprocess.Popen(["/usr/local/bin/astra-" + tool])
+        except OSError:
+            self.status.set_text(self.T("Cannot open this app.", "Uygulama açılamadı."))
+
+    def reset(self, *_):
+        self.action.set_active_id("ask")
+        self.preview.get_buffer().set_text("")
+        self.set_hint(False)
+        self.preview.grab_focus()
 
     def clear_window(self, *_):
         self.window = None
 
     def set_hint(self, attachment):
         message = self.T(
-            "Paste the approved prompt in ChatGPT and choose Send there.",
-            "Onayladığın istemi ChatGPT’ye yapıştırıp orada Gönder’e bas.")
+            "Paste and send in your browser. Nothing is sent automatically.",
+            "Tarayıcıda yapıştırıp gönder. Hiçbir içerik otomatik gönderilmez.")
         if attachment:
             message += " " + self.T(
-                "To share file contents, attach the file yourself in ChatGPT.",
-                "Dosyanın içeriğini paylaşmak için dosyayı ChatGPT’de kendin ekle.")
+                "Attach files manually in ChatGPT.",
+                "Dosyayı ChatGPT’de kendin ekle.")
         self.hint.set_text(message)
 
     def receive(self, payload):
@@ -156,7 +277,7 @@ class Ask(Gtk.Application):
             self.set_hint(False)
         elif payload["kind"] == "file":
             self.file_preview(Path(payload["path"]))
-        self.status.set_text("")
+        self.update_copy(self.preview.get_buffer())
         self.do_activate()
 
     def file_preview(self, path):
@@ -183,12 +304,17 @@ class Ask(Gtk.Application):
         self.preview.get_buffer().set_text(summary)
 
     def update_copy(self, buf):
-        self.copy.set_sensitive(buf.get_char_count() > 0)
+        count = buf.get_char_count()
+        self.copy.set_sensitive(count > 0)
+        self.placeholder.set_visible(count == 0)
+        self.counter.set_text(str(count) + self.T(" characters", " karakter"))
+        self.status.set_text(self.T("Review before copying", "Kopyalamadan önce gözden geçir")
+                             if count else self.T("Waiting for a draft", "İstem bekleniyor"))
 
     def copy_prompt(self, *_):
         buf = self.preview.get_buffer()
         body = buf.get_text(*buf.get_bounds(), False)
-        text = self.action.get_active_text() + ":\n\n" + body
+        text = body if self.action.get_active_id() == "ask" else self.action.get_active_text() + ":\n\n" + body
         cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
         cb.set_text(text, -1)
         self.status.set_text(self.T("Copied. Paste in the official ChatGPT tab.", "Kopyalandı. Resmî ChatGPT sekmesine yapıştır."))

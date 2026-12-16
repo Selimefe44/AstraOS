@@ -1,0 +1,351 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Compact local folder browser with explicit delegation to Thunar."""
+from datetime import datetime
+from pathlib import Path
+import os
+import sys
+import stat
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'share/astra/context'))
+from common import Gtk, GLib, Gio, ask, error, tr
+from gi.repository import Gdk, Pango
+
+CSS = b"""
+.files { font-size: 12px; background-color: @theme_base_color; }
+.places { background-color: mix(@theme_base_color, #679aac, 0.105);
+          border-right: 1px solid alpha(@theme_fg_color,0.12); padding: 6px; }
+.files button { padding: 3px 7px; min-height: 20px; border-radius: 5px; }
+.files button.here { background: alpha(#679aac,0.22); font-weight: bold; }
+.files entry { min-height: 28px; border-radius: 5px; }
+.files treeview { color: mix(@theme_text_color, #4387ac, .26);
+                  background-color: mix(@theme_base_color, #679aac, .045); -GtkTreeView-vertical-separator: 7; }
+.files treeview header button { font-size: 11px; color: alpha(@theme_fg_color,0.72);
+    background: alpha(#679aac,0.06); box-shadow: none; border: none;
+    border-bottom: 1px solid alpha(@theme_fg_color,0.12); border-radius: 0; }
+.files treeview:selected { color: @theme_text_color; background: alpha(#679aac,.28); }
+.files treeview:hover:not(:selected) { background: alpha(#679aac,.11); }
+.foot { border-top: 1px solid alpha(@theme_fg_color,0.1); padding: 6px 10px;
+        color: alpha(@theme_text_color,.77); font-size: 11px; }
+.commands { padding: 5px; border-radius: 7px; }
+.commands menuitem { padding: 6px 10px; border-radius: 4px; }
+.commands .ask { font-weight: bold; background: alpha(#679aac,0.16); }
+.commands .ask:hover { background: @theme_selected_bg_color; }
+"""
+
+
+def display(name):
+    return ''.join(c if c.isprintable() else '�' for c in str(name))
+
+
+def button(box, image, label, func, text=False, end=False):
+    b = Gtk.Button(relief=Gtk.ReliefStyle.NONE)
+    row = Gtk.Box(spacing=7)
+    row.pack_start(Gtk.Image.new_from_icon_name(image + '-symbolic', Gtk.IconSize.MENU), False, False, 0)
+    if text:
+        row.pack_start(Gtk.Label(label=label), False, False, 0)
+    b.add(row)
+    b.set_tooltip_text(label)
+    b.get_accessible().set_name(label)
+    b.connect('clicked', lambda *_: func())
+    (box.pack_end if end else box.pack_start)(b, False, False, 0)
+    return b
+
+
+class Files(Gtk.Window):
+    def __init__(self, folder):
+        super().__init__(title=tr('Files', 'Dosyalar'))
+        self.set_icon_name('system-file-manager')
+        monitor = self.get_display().get_primary_monitor() or self.get_display().get_monitor(0)
+        area = monitor.get_workarea()
+        self.set_default_size(min(652, area.width - 50), min(405, area.height - 68))
+        self.move(area.x + 18, area.y + 20)
+        css = Gtk.CssProvider()
+        css.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.get_style_context().add_class('files')
+        frame = Gtk.Box()
+        self.add(frame)
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        side.get_style_context().add_class('places')
+        frame.pack_start(side, False, False, 0)
+        self.places = {}
+        home = Path.home()
+        self.folder = home
+        self.hidden = False
+        self.monitor = None
+        self.timer = 0
+        self.place(side, 'user-home', tr('Home', 'Ev'), home)
+        for code, image, name in [
+                ('DOCUMENTS', 'folder-documents', tr('Documents', 'Belgeler')),
+                ('PICTURES', 'folder-pictures', tr('Pictures', 'Resimler')),
+                ('DOWNLOAD', 'folder-download', tr('Downloads', 'İndirilenler'))]:
+            path = GLib.get_user_special_dir(getattr(GLib.UserDirectory, 'DIRECTORY_' + code))
+            if path and Path(path) not in self.places and Path(path).is_dir():
+                self.place(side, image, name, Path(path))
+        examples = Path(__file__).resolve().parents[1] / 'share/astra/examples'
+        if examples.is_dir():
+            self.place(side, 'folder', tr('Examples', 'Örnekler'), examples)
+        self.place(side, 'computer', tr('Computer', 'Bilgisayar'), Path('/'))
+        button(side, 'folder-open', 'Thunar', lambda: self.launch('thunar', self.folder), True, True)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        frame.pack_start(page, True, True, 0)
+        top = Gtk.Box(spacing=3, border_width=5)
+        page.pack_start(top, False, False, 0)
+        self.up = button(top, 'go-up', tr('Parent folder', 'Üst klasör'),
+                         lambda: self.navigate(self.folder.parent))
+        self.query = Gtk.SearchEntry(placeholder_text=tr('Search files', 'Dosyalarda ara'))
+        top.pack_start(self.query, True, True, 0)
+        button(top, 'view-refresh', tr('Refresh', 'Yenile'), self.refresh)
+        self.store = Gtk.ListStore(str, str, str, str, object)
+        self.model = self.store.filter_new()
+        self.model.set_visible_func(lambda m, i, _: self.query.get_text().casefold() in m[i][1].casefold())
+        self.table = Gtk.TreeView(model=self.model, enable_search=False)
+        for n, title in enumerate([tr('Name', 'Ad'), tr('Size', 'Boyut'), tr('Modified', 'Değiştirilme')], 1):
+            col = Gtk.TreeViewColumn(title)
+            if n == 1:
+                icon = Gtk.CellRendererPixbuf(xpad=5)
+                col.pack_start(icon, False)
+                col.add_attribute(icon, 'icon-name', 0)
+                col.set_expand(True)
+            cell = Gtk.CellRendererText(xpad=5, ellipsize=Pango.EllipsizeMode.MIDDLE)
+            col.pack_start(cell, True)
+            col.add_attribute(cell, 'text', n)
+            col.set_min_width([0, 105, 80, 124][n])
+            self.table.append_column(col)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.add(self.table)
+        page.pack_start(scroll, True, True, 0)
+        self.status = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE)
+        self.status.get_style_context().add_class('foot')
+        page.pack_start(self.status, False, False, 0)
+        self.query.connect('search-changed', self.filter)
+        self.query.connect('activate', lambda *_: self.open(self.model[0][4]) if len(self.model) else None)
+        self.table.connect('row-activated', lambda _, p, c: self.open(self.model[p][4]))
+        self.table.connect('button-press-event', self.click)
+        self.table.connect('popup-menu', self.keyboard_menu)
+        self.connect('key-press-event', self.keys)
+        self.connect('destroy', lambda *_: self.unwatch())
+        self.navigate(folder)
+
+    def place(self, side, icon, text, path):
+        self.places[path] = button(side, icon, text, lambda: self.navigate(path), True)
+
+    def unwatch(self):
+        if self.monitor:
+            self.monitor.cancel()
+            self.monitor = None
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+
+    def navigate(self, path):
+        if not path.is_dir() or not os.access(path, os.R_OK | os.X_OK):
+            error(self, tr('Cannot open this folder.', 'Bu klasör açılamıyor.'))
+            return
+        self.unwatch()
+        self.folder = path
+        self.query.set_text('')
+        self.up.set_sensitive(path != path.parent)
+        for item, widget in self.places.items():
+            css = widget.get_style_context()
+            (css.add_class if item == path else css.remove_class)('here')
+        self.refresh()
+        try:
+            self.monitor = Gio.File.new_for_path(str(path)).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+            self.monitor.connect('changed', self.schedule)
+        except (GLib.Error, UnicodeError):
+            pass  # Manual refresh remains available.
+
+    def schedule(self, *_):
+        if not self.timer:
+            self.timer = GLib.timeout_add(450, self.refresh)
+
+    def refresh(self):
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+        self.store.clear()
+        rows = []
+        self.capped = False
+        try:
+            with os.scandir(self.folder) as entries:
+                for entry in entries:
+                    if not self.hidden and entry.name.startswith('.'):
+                        continue
+                    if len(rows) == 2000:
+                        self.capped = True
+                        break
+                    try:
+                        info = entry.stat(follow_symlinks=False)
+                        stamp = datetime.fromtimestamp(info.st_mtime).strftime('%d.%m.%y  %H:%M')
+                    except (OSError, ValueError, OverflowError):
+                        continue
+                    directory = stat.S_ISDIR(info.st_mode)
+                    icon = ('folder' if directory else 'emblem-symbolic-link' if stat.S_ISLNK(info.st_mode)
+                            else 'x-office-spreadsheet' if entry.name.lower().endswith('.csv')
+                            else 'text-x-generic')
+                    rows.append((icon + '-symbolic', display(entry.name),
+                                 '' if directory else GLib.format_size(info.st_size), stamp, Path(entry.path)))
+        except OSError as exc:
+            self.status.set_text(display(exc))
+            return
+        for row in sorted(rows, key=lambda r: (r[0] != 'folder-symbolic', r[1].casefold())):
+            self.store.append(row)
+        self.filter()
+        return False
+
+    def filter(self, *_):
+        self.model.refilter()
+        count = str(len(self.model)) + tr(' items', ' öğe')
+        if self.capped:
+            count += tr(' · First 2,000 only', ' · Yalnızca ilk 2.000')
+        self.status.set_text(count + '   ·   ' + display(self.folder))
+
+    def launch(self, *args):
+        try:
+            Gio.Subprocess.new([str(a) for a in args], Gio.SubprocessFlags.NONE)
+        except (GLib.Error, UnicodeError) as exc:
+            error(self, display(exc))
+
+    def open(self, path):
+        try:
+            mode = path.stat().st_mode
+            if stat.S_ISDIR(mode):
+                return self.navigate(path)
+            if stat.S_ISREG(mode):
+                if path.suffix.lower() == '.csv':
+                    return self.launch('astra-data', path)
+                mime, _ = Gio.content_type_guess(str(path), None)
+                if mime.startswith('text/') or mime in ('application/json', 'application/xml'):
+                    return self.launch('astra-editor', path)
+                if mime in ('image/jpeg', 'image/png', 'image/webp', 'application/pdf'):
+                    return Gtk.show_uri_on_window(self, path.as_uri(), Gdk.CURRENT_TIME)
+            self.launch('thunar', '--select', path)
+        except (OSError, GLib.Error, UnicodeError) as exc:
+            error(self, display(exc))
+
+    def compose(self, target):
+        popup = self.question = Gtk.Popover.new(self.table)
+        popup.set_position(Gtk.PositionType.BOTTOM)
+        popup.set_pointing_to(self.anchor)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7, border_width=10)
+        popup.add(box)
+        header = Gtk.Box(spacing=7)
+        header.add(Gtk.Image.new_from_icon_name('astra-ask', Gtk.IconSize.MENU))
+        header.add(Gtk.Label(label='Ask ChatGPT'))
+        chip = Gtk.Label(label=display(target.name or '/'), max_width_chars=20,
+                         ellipsize=Pango.EllipsizeMode.MIDDLE)
+        chip.get_style_context().add_class('dim-label')
+        header.pack_end(chip, False, False, 0)
+        box.add(header)
+        entry = Gtk.Entry(width_chars=32, max_length=3000,
+                          placeholder_text=tr('Ask about this item…', 'Bu öğeyle ilgili soru sor…'))
+        entry.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, 'go-next-symbolic')
+        entry.set_icon_tooltip_text(Gtk.EntryIconPosition.SECONDARY,
+                                    tr('Preview in panel', 'Panelde önizle'))
+        box.add(entry)
+        hint = Gtk.Label(label=tr('Enter to preview · Nothing sent', 'Enter ile önizle · Henüz gönderilmedi'))
+        hint.get_style_context().add_class('dim-label')
+        box.add(hint)
+
+        def submit(*_):
+            text = entry.get_text().strip()
+            popup.popdown()
+            if text:
+                ask(self, 'ask', self.prompt(target, text))
+            else:
+                self.launch('astra-ask', '--file', target)
+
+        entry.connect('activate', submit)
+        entry.connect('icon-release', submit)
+        popup.connect('closed', lambda p: p.destroy())
+        popup.show_all()
+        popup.popup()
+        entry.grab_focus()
+
+    def prompt(self, target, text):
+        name = display(target.name or '/')
+        try:
+            info = target.lstat()
+            if stat.S_ISREG(info.st_mode):
+                meta = tr('File', 'Dosya') + f' · {name} · {info.st_size} B'
+            elif stat.S_ISDIR(info.st_mode):
+                meta = tr('Folder', 'Klasör') + ' · ' + name
+            else:
+                meta = name
+        except OSError:
+            meta = name
+        return meta + '\n' + text
+
+    def menu(self, target):
+        menu = Gtk.Menu()
+        menu.get_style_context().add_class('commands')
+        heading = Gtk.MenuItem(label=display(target.name or '/')[:35])
+        heading.set_sensitive(False)
+        menu.append(heading)
+        ask = Gtk.MenuItem()
+        row = Gtk.Box(spacing=7)
+        row.add(Gtk.Image.new_from_icon_name('astra-ask', Gtk.IconSize.MENU))
+        row.add(Gtk.Label(label=tr('Ask ChatGPT about this', 'Ask ChatGPT ile sor')))
+        ask.add(row)
+        ask.get_style_context().add_class('ask')
+        ask.connect('activate', lambda *_: self.compose(target))
+        menu.append(ask)
+        menu.append(Gtk.SeparatorMenuItem())
+        for label, fn in [
+                (tr('Open', 'Aç'), lambda: self.open(target)),
+                (tr('Restore', 'Geri yükle') if self.is_maximized() else tr('Maximize', 'Ekranı kapla'),
+                 self.unmaximize if self.is_maximized() else self.maximize),
+                (tr('Minimize to shelf', 'Görev çubuğuna küçült'), self.iconify),
+                (tr('Close window', 'Pencereyi kapat'), self.close)]:
+            item = Gtk.MenuItem(label=label)
+            item.connect('activate', lambda _, action=fn: action())
+            menu.append(item)
+        menu.show_all()
+        return menu
+
+    def click(self, tree, event):
+        if event.button != 3:
+            return False
+        hit = tree.get_path_at_pos(int(event.x), int(event.y))
+        tree.get_selection().unselect_all()
+        if hit:
+            tree.set_cursor(hit[0])
+        self.anchor = Gdk.Rectangle()
+        self.anchor.x, self.anchor.y = tree.convert_bin_window_to_widget_coords(int(event.x), int(event.y))
+        self.anchor.width = self.anchor.height = 1
+        self.context = self.menu(self.model[hit[0]][4] if hit else self.folder)
+        self.context.popup_at_pointer(event)
+        return True
+
+    def keyboard_menu(self, tree):
+        model, it = tree.get_selection().get_selected()
+        self.anchor = Gdk.Rectangle()
+        self.anchor.x, self.anchor.y = tree.get_allocated_width() // 2, tree.get_allocated_height() // 3
+        self.anchor.width = self.anchor.height = 1
+        self.context = self.menu(model[it][4] if it else self.folder)
+        self.context.popup_at_widget(tree, Gdk.Gravity.CENTER, Gdk.Gravity.NORTH_WEST, None)
+        return True
+
+    def keys(self, _, event):
+        if event.keyval == Gdk.KEY_F5:
+            self.refresh()
+        elif event.state & Gdk.ModifierType.MOD1_MASK and event.keyval == Gdk.KEY_Up:
+            self.navigate(self.folder.parent)
+        elif event.state & Gdk.ModifierType.CONTROL_MASK and event.keyval == Gdk.KEY_f:
+            self.query.grab_focus()
+        elif event.state & Gdk.ModifierType.CONTROL_MASK and event.keyval == Gdk.KEY_h:
+            self.hidden = not self.hidden
+            self.refresh()
+        else:
+            return False
+        return True
+
+
+if __name__ == '__main__':
+    window = Files(Path(sys.argv[1]).absolute() if len(sys.argv) > 1 else Path.home())
+    window.connect('destroy', Gtk.main_quit)
+    window.show_all()
+    Gtk.main()

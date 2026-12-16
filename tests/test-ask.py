@@ -73,6 +73,54 @@ with tempfile.TemporaryDirectory() as directory:
 # Exercise the actual editor menu signal and its asynchronous subprocess/pipe.
 sys.path.insert(0, str(root / "overlay/usr/local/share/astra/context"))
 os.environ["PATH"] = str(exe.parent) + os.pathsep + os.environ["PATH"]
+def expect_preview(fragment):
+    deadline = time.monotonic() + 8
+    while fragment not in preview_text():
+        drain()
+        assert time.monotonic() < deadline, "context did not reach Ask"
+        time.sleep(.02)
+    assert app.window is window and len(app.get_windows()) == 1
+    assert clipboard.wait_for_text().endswith("AstraOS release notes")
+
+
+# Follow the Files → question → single panel route without reading CSV contents.
+files = runpy.run_path(str(exe.parent / "astra-files"), run_name="files_check")
+data = runpy.run_path(str(exe.parent / "astra-data"), run_name="data_check")
+sample = data["SHARE"] / "examples/sales-q3.csv"
+browser = files["Files"](sample.parent)
+browser.show_all()
+drain()
+browser.anchor = Gdk.Rectangle()
+browser.anchor.x, browser.anchor.y = 10, 20
+browser.anchor.width = browser.anchor.height = 1
+file_menu = browser.menu(sample)
+file_menu.get_children()[1].activate()
+question = browser.question.get_child().get_children()[1]
+question.set_text("Şehirleri karşılaştır")
+question.emit("activate")
+expect_preview("Şehirleri karşılaştır")
+assert app.action.get_active_id() == "ask"
+assert sample.name in preview_text() and "Yalova" not in preview_text()
+assert str(sample.parent) not in preview_text()
+browser.destroy()
+
+# A deliberate row action should subsequently include only that row.
+viewer = data["Viewer"](sample)
+drain()
+event = Gdk.Event.new(Gdk.EventType.BUTTON_PRESS)
+event.window = viewer.table.get_bin_window()
+event.x, event.y, event.button = 9, 8, 3
+event.set_device(Gdk.Display.get_default().get_default_seat().get_pointer())
+assert viewer.context_menu(viewer.table, event.button)
+popup = Gtk.Menu.get_for_attach_widget(viewer.table)[0]
+popup.get_children()[0].get_submenu().get_children()[0].activate()
+expect_preview("Yalova")
+assert "49310" in preview_text() and "İstanbul" not in preview_text()
+assert app.action.get_active_id() == "explain"
+popup.destroy()
+viewer.destroy()
+print("PASS inline file question and explicit single CSV row handoff")
+
 from writer import Writer
 for notes, expected_action in [(False, "fix"), (True, "edit")]:
     editor = Writer(app, notes)

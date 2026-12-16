@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Astra Files
+Name[tr]=Astra Dosyalar
+Type=Application
+Exec=astra-files %f
+Icon=system-file-manager
+Categories=System;FileManager;
+Terminal=false

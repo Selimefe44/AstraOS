@@ -1,4 +1,4 @@
-# AstraOS 0.1 mimarisi
+# AstraOS 0.2 mimarisi
 
 ## Taban ve donanım
 
@@ -17,3 +17,11 @@ Calamares, unpackfs ile iki katmanı sırasıyla kurar. Hedef yapılandırma Lig
 LightDM → astra-session → xfce4-session zinciri Xfwm4, xfsettingsd, xfdesktop ve astra-desktop bileşenlerini çalıştırır. Astra paneli X11 EWMH üzerinden görevleri ve çalışma alanlarını yönetir. Bildirimleri oturum D-Bus hattından alır. Kullanıcı tercihleri ~/.config/astra/desktop.json içinde saklanır. Performans modu GTK animasyonlarını azaltır ve masaüstü bileşimini kapatır. NetworkManager, BlueZ, pavucontrol ve Xfce güç yöneticisi aygıt kontrollerini sağlar.
 
 Thunar tek öğe seçimini dosya yolu olarak, Astra editörü, notlar ve VTE terminali seçili metni standart girdi üzerinden panele iletir. Önizleme tek bir Gtk.Application örneğinde çalışır. Firefox ESR resmî oturumu ve paylaşımı yönetir. Ayrıntılar için [güvenlik incelemesi](docs/SECURITY.md) ve [görsel kaynak incelemesi](docs/DESIGN.md) dosyalarına bakın.
+
+### Dosya ve veri akışı
+
+Astra Dosyalar (`astra-files`) yerel dizini GIO ile izler. Hızlı arama, klasördeki ilk 2.000 görünür öğe üzerinde çalışır. Büyük klasörler ve gelişmiş işlemler için kenar çubuğundan Thunar'a geçilebilir. Metin belgeleri Astra Editör'e, CSV dosyaları Astra Veri'ye açılır. Uygulamalar dosya yolunu kabukta komuta dönüştürmeden bağımsız parametre olarak alır.
+
+`astra-data` UTF-8 CSV dosyalarını Python csv modülüyle okur. Grafikler GTK DrawingArea ve Cairo ile yerel olarak çizilir. Sayısal sütunlar seçilen kategoriye göre toplanır. Üst sınırlar 2 MiB, 5.000 satır, 40 sütun, 100.000 hücre ve grafikte 60 gruptur. Hesap tablosu formülleri çalıştırılmaz.
+
+Üç farklı ekran oranı için statik birer JPEG bulunur. Oturum başında xrandr çıktısı uygun resmi seçer. Var olan kullanıcı duvar kâğıdı tercihi korunur. Xfwm4 bileşim gerektirmez. Açık pencereleri gösteren alan sabit düğmelerin ölçüsüne göre daralır.

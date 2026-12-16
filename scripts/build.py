@@ -16,7 +16,8 @@ EPOCH = 1795219200
 # An earlier verified AstraOS build can supply the same Debian filesystem
 # when the upstream image is not cached. Its separate shell layer is replaced.
 PREVIOUS_HASH = "b70b54d88c8435aaa798093f5ffe1cf0190644bed40d75ce950f097c7373305e"
-OFFSETS = {BASE_HASH: 65884 * 2048, PREVIOUS_HASH: 7992 * 2048}
+V01_HASH = "a80a198ef7fbd4e3cbe55276b9c2b239cc0c8abe21760fc3f1a1a1e8937f321e"
+OFFSETS = {V01_HASH: 7992 * 2048, BASE_HASH: 65884 * 2048, PREVIOUS_HASH: 7992 * 2048}
 
 
 def digest(path, name="sha256"):
@@ -81,7 +82,7 @@ def build(base, output, stage):
         maps[name] = path
     for name, content in boot_entries().items():
         mapped(name, content.encode())
-    mapped(".disk/info", b"AstraOS 0.1 amd64 Live and Installer\n")
+    mapped(".disk/info", b"AstraOS 0.2 amd64 Live and Installer\n")
     theme = "usr/share/plymouth/themes/astra"
     files = {str(p.relative_to(overlay)): p.read_bytes() for p in (overlay / theme).iterdir() if p.is_file()}
     files["etc/plymouth/plymouthd.conf"] = (overlay / "etc/plymouth/plymouthd.conf").read_bytes()
@@ -99,7 +100,7 @@ def build(base, output, stage):
     for algorithm in ("md5", "sha256"):
         name = algorithm + "sum.txt"
         original = stage / ("upstream-" + name)
-        subprocess.run(["xorriso", "-osirrox", "on", "-indev", base, "-extract", "/" + name, original], check=True)
+        subprocess.run(["xorriso", "-osirrox", "on", "-indev", "stdio:" + str(base), "-extract", "/" + name, original], check=True)
         records = {}
         for line in original.read_text().splitlines():
             value, path = line.split(None, 1)
@@ -109,8 +110,8 @@ def build(base, output, stage):
             if target not in ("md5sum.txt", "sha256sum.txt"):
                 records["./" + target] = digest(local, algorithm)
         mapped(name, "".join(f"{records[p]}  {p}\n" for p in sorted(records)).encode())
-    args = ["xorriso", "-indev", base, "-outdev", output, "-boot_image", "any", "replay",
-            "-volid", "AstraOS_0_1", "-publisher", "AstraOS", "-application_id", "AstraOS Live",
+    args = ["xorriso", "-indev", "stdio:" + str(base), "-outdev", "stdio:" + str(output), "-boot_image", "any", "replay",
+            "-volid", "AstraOS_0_2", "-publisher", "AstraOS", "-application_id", "AstraOS Live",
             "-volume_date", "uuid", "2026112100000000"]
     if base_hash == BASE_HASH:
         args += ["-rm_r", "/install", "/pool-udeb", "--"]

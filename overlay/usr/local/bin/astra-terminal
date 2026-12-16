@@ -13,10 +13,17 @@ from gi.repository import Gdk, Vte
 
 def main():
     window = Gtk.Window(title="Astra Terminal")
-    window.set_default_size(800, 460)
-    header = Gtk.HeaderBar(title="Terminal", subtitle="AstraOS", show_close_button=True)
-    window.set_titlebar(header)
+    monitor = window.get_display().get_primary_monitor() or window.get_display().get_monitor(0)
+    area = monitor.get_workarea()
+    window.set_default_size(max(440, min(800, area.width-350)), min(460, area.height-75))
+    window.move(area.x+24, area.y+32)
     terminal = Vte.Terminal()
+    def color(hex_code):
+        rgba = Gdk.RGBA()
+        rgba.parse(hex_code)
+        return rgba
+    terminal.set_colors(color('#e7f5fa'), color('#142b3b'), [])
+    terminal.set_color_cursor(color('#ec9657'))
     terminal.set_scrollback_lines(4000)
     terminal.set_mouse_autohide(True)
     scroll = Gtk.ScrolledWindow()

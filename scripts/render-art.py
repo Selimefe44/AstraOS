@@ -3,44 +3,29 @@
 from pathlib import Path
 from math import cos, pi, sin
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1] / "overlay/usr/share"
 
 
-def wallpaper():
-    width, height = 2400, 1500
-    y, x = np.ogrid[0:height, 0:width]
-    u, v = x / width, y / height
-    # A still, hand-shaped atlas of a dry lake. Distant shorelines curl around
-    # the copper sun. Keep most of the central field clear for windows.
-    boundary = (0.88 + 0.14 * np.sin(u * 5.1 - 0.4)
-                - 0.14 * np.exp(-((u - 0.85) / 0.31) ** 2))
-    terrain = v - boundary + 0.078 * np.sin(u * 8.4 - v * 3.7)
-    glow = np.exp(-((u - 0.2) / 0.8) ** 2 - ((v - 0.33) / 0.55) ** 2)
-    hue = np.clip(0.12 + 0.63 * u + 0.16 * v - 0.16 * glow, 0, 1)
-    warm, cool = np.array([248, 245, 231]), np.array([207, 226, 214])
-    field = warm + hue[..., None] * (cool - warm)
-    coast = np.exp(-((terrain + 0.01) / 0.26) ** 2)
-    phase = terrain * 74 + 0.38 * np.sin(v * 15 + u * 11)
-    line = np.abs(np.sin(pi * phase))
-    weight = (1 - np.clip(line / 0.14, 0, 1)) * coast * 0.26
-    field += (np.array([96, 139, 127]) - field) * weight[..., None]
-    # A fine paper grain prevents color banding on low-depth displays.
-    rng = np.random.default_rng(2197)
-    field += rng.normal(0, 0.60, (height, width, 1))
-    image = Image.fromarray(np.clip(field, 0, 255).astype("uint8"))
-    draw = ImageDraw.Draw(image)
-    ox, oy, radius = int(width * 0.205), int(height * 1.065), int(height * 0.169)
-    for row in range(max(0, oy - radius), height):
-        dy = (row - oy) / radius
-        dx = int(radius * (1 - dy * dy) ** 0.5)
-        t = (dy + 1) / 2
-        draw.line((ox - dx, row, ox + dx, row),
-                  fill=(int(244 - 36*t), int(189 - 74*t), int(111 - 45*t)))
-    path = ROOT / "backgrounds/astra/dawn.jpg"
+def wallpaper(width, height, name):
+    # Circular wave fronts share the horizon with the lower edge of the shelf.
+    y, x = np.ogrid[:height, :width]
+    radius = height * .117
+    d = np.hypot(x - width * .156, y - height * .951)
+    field = np.clip(.46 * x / width + .42 * y / height + .08, 0, 1)
+    sky = np.array([238, 246, 247]) - field[..., None] * [35, 19, 16]
+    phase = (d - radius) % (height / 28)
+    line = np.maximum(0, 1 - phase / 2.5)
+    sky -= line[..., None] * [28, 21, 18]
+    glow = np.clip(d / radius, 0, 1)
+    sun = np.array([231, 150, 86]) - glow[..., None] * [29, 41, 27]
+    mix = np.clip(radius - d, 0, 1)[..., None]
+    field = sky * (1 - mix) + sun * mix
+    field += np.random.default_rng(2197).normal(0, .5, (height, width, 1))
+    path = ROOT / "backgrounds/astra" / name
     path.parent.mkdir(parents=True, exist_ok=True)
-    image.save(path, quality=91, optimize=True, progressive=True)
+    Image.fromarray(field.astype("uint8")).save(path, quality=94, optimize=True)
 
 
 def mark():
@@ -49,12 +34,18 @@ def mark():
     draw = ImageDraw.Draw(img)
     def polygon(points, color):
         draw.polygon([(x * scale, y * scale) for x, y in points], fill=color)
-    draw.rounded_rectangle((0, 0, img.width-1, img.height-1), 23*scale, "#18313b")
-    polygon([(18,71),(47,18),(54,18),(39,57),(30,71)], "#ace8ce")
-    polygon([(51,37),(77,71),(59,71),(46,52)], "#f6c88b")
-    polygon([(44,61),(49,66),(42,73),(37,68)], "#ecf4e8")
+    draw.rounded_rectangle((0, 0, img.width-1, img.height-1), 23*scale, "#132c40")
+    polygon([(18,71),(47,18),(54,18),(39,57),(30,71)], "#e3f4f8")
+    polygon([(51,37),(77,71),(59,71),(46,52)], "#f09454")
+    polygon([(44,61),(49,66),(42,73),(37,68)], "#ffe3bc")
     path = ROOT / "plymouth/themes/astra/mark.png"
-    img.resize((118,118), Image.Resampling.LANCZOS).save(path)
+    logo = Image.new("RGBA", (960, 450))
+    logo.alpha_composite(img.resize((160,160), Image.Resampling.LANCZOS), (400, 8))
+    font = ImageFont.truetype("DejaVuSerif.ttf", 154)
+    ImageDraw.Draw(logo).text((480, 276), "AstraOS", font=font, fill="#eef8fa", anchor="mm")
+    logo.resize((320,150), Image.Resampling.LANCZOS).save(path)
+    Image.new("RGB", (180, 3), "#314556").save(path.with_name("rail.png"))
+    Image.new("RGB", (48, 3), "#e59358").save(path.with_name("beam.png"))
 
 
 def theme(name, face, idle, ink, dim, edge, hover):
@@ -119,7 +110,9 @@ show_app_icon=false
 """)
 
 if __name__ == "__main__":
-    wallpaper()
+    wallpaper(2400, 1350, "dawn.jpg")
+    wallpaper(1920, 1440, "dawn-classic.jpg")
+    wallpaper(2304, 1440, "dawn-wide.jpg")
     mark()
-    theme("Astra", "#f6f6ed", "#edf0e8", "#172d34", "#60746e", "#b4c4b9", "#d5e6dc")
-    theme("Astra-Dark", "#203338", "#1c2b30", "#e2ece1", "#b3c7c2", "#425b5e", "#3d595b")
+    theme("Astra", "#e8f2f5", "#f2f7f9", "#153248", "#576f7e", "#a3bac6", "#c6dfe8")
+    theme("Astra-Dark", "#223747", "#192b39", "#e5f4fa", "#b4ccd7", "#456073", "#395466")

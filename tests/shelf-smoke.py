@@ -30,12 +30,14 @@ def wait(predicate, explanation, timeout=4):
             print(explanation, flush=True)
             return
         time.sleep(0.01)
-    raise AssertionError(explanation)
+    raise AssertionError((explanation, shell.state, shell.x.snapshot()))
 
 
 wait(lambda: shell.x.property(shell.x.root, '_NET_SUPPORTING_WM_CHECK'), 'EWMH window manager active')
-wait(lambda: shell.x.property(shell.win.get_window().get_xid(), '_NET_WM_STRUT_PARTIAL')[3] >= 42,
+wait(lambda: shell.x.property(shell.win.get_window().get_xid(), '_NET_WM_STRUT_PARTIAL')[3] == shell.height >= 38,
      'Panel reserves bottom work area')
+wait(lambda: shell.win.get_size()[0] == shell.width, 'Shelf fits monitor after window allocation')
+assert shell.files in shell.pins and len(shell.pins) == 5
 shell.start.clicked()
 wait(lambda: shell.popup.get_visible() and shell.popup_kind == 'launcher', 'Application launcher opened')
 def menu_above_dock():
@@ -57,9 +59,15 @@ wait(lambda: any(t == 'AstraOS renamed window' for _, t in shell.state[3]), 'Tas
 if shell.state[1] < 2:
     raise AssertionError('Test requires at least two X11 workspaces')
 current, count = shell.state[:2]
+# Wait for Xfwm4 to finish mapping and focusing the new window before switching.
+wait(lambda: shell.state[2] == test_window.get_window().get_xid(), 'Test window received initial focus')
 target = (current + 1) % count
+# Separate the two user actions while Xfwm4 processes focus changes.
+time.sleep(.25)
 shell.switch(target)
 wait(lambda: shell.state[0] == target and not shell.state[3], 'Workspace switch hides other workspace tasks')
+# Separate the two user actions while Xfwm4 processes focus changes.
+time.sleep(.25)
 shell.switch(current)
 wait(lambda: shell.state[0] == current and shell.state[3], 'Returning restores task list')
 shell.focus(test_window.get_window().get_xid())

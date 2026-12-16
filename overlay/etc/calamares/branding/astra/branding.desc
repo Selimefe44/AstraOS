@@ -8,8 +8,8 @@ windowPlacement: center
 strings:
   productName: AstraOS
   shortProductName: AstraOS
-  version: "0.1"
-  shortVersion: "0.1"
+  version: "0.2"
+  shortVersion: "0.2"
   versionedName: AstraOS
   shortVersionedName: AstraOS
   # Keep the EFI path consistent with Debian's signed GRUB packages.
@@ -21,9 +21,9 @@ images:
   productIcon: astra.svg
   productWelcome: astra.svg
 style:
-  SidebarBackground: "#203a40"
+  SidebarBackground: "#193649"
   SidebarText: "#eef3ef"
   SidebarTextCurrent: "#ffffff"
-  SidebarBackgroundCurrent: "#386168"
+  SidebarBackgroundCurrent: "#345d77"
 slideshow: show.qml
 slideshowAPI: 2

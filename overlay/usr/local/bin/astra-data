@@ -1,0 +1,342 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Local, read-only CSV tables and charts for the AstraOS desktop."""
+import csv
+import io
+import math
+import os
+from pathlib import Path
+import stat
+import sys
+
+SHARE = Path(__file__).resolve().parents[1] / 'share/astra'
+sys.path.insert(0, str(SHARE / 'context'))
+from common import Gtk, tr, insert_ask, error
+import gi
+gi.require_version('PangoCairo', '1.0')
+from gi.repository import Gdk, Pango, PangoCairo
+
+SAMPLE = SHARE / 'sample.csv'
+LIMIT = 2 * 1024 * 1024
+BAD = tr('Expected UTF-8 CSV with a header and equally sized rows.',
+         'UTF-8 CSV başlık ve eşit uzunlukta satırlar içermeli.')
+LARGE = tr('Limits: 2 MiB, 5,000 rows, 40 columns, 100,000 cells.',
+           'Sınırlar: 2 MiB, 5.000 satır, 40 sütun, 100.000 hücre.')
+
+
+def read_csv(path):
+    with open(path, 'rb', opener=lambda p, f: os.open(p, f | os.O_NONBLOCK)) as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError(BAD)
+        data = source.read(LIMIT + 1)
+    if len(data) > LIMIT:
+        raise ValueError(LARGE)
+    if b'\0' in data:
+        raise ValueError(BAD)
+    text = data.decode('utf-8-sig')
+    # Infer the delimiter from the header. Decimal commas in data must
+    # never split a semicolon-delimited file.
+    def records(sep):
+        return (r for r in csv.reader(io.StringIO(text, newline=''), delimiter=sep,
+                                      strict=True) if r)
+    def width(sep):
+        try:
+            return len(next(records(sep), []))
+        except csv.Error:
+            return 0
+    sep = max(',;\t', key=width)
+    rows = []
+    for i, row in enumerate(records(sep)):
+        if i > 5000 or len(row) > 40 or i * len(row) > 100000:
+            raise ValueError(LARGE)
+        if i and len(row) != len(rows[0]):
+            raise ValueError(BAD)
+        rows.append(row)
+    if len(rows) < 2:
+        raise ValueError(BAD)
+    labels = [value.strip() or f'#{i+1}' for i, value in enumerate(rows[0])]
+    return labels, rows[1:]
+
+
+def number(raw):
+    token = raw.strip()
+    if ',' in token:
+        if '.' in token:
+            # Accept 1.234,56 and 1,234.56
+            token = token.replace('.' if token.rfind(',') > token.rfind('.') else ',', '')
+        token = token.replace(',', '.')
+    value = float(token)
+    if not math.isfinite(value) or abs(value) > 1e100 or (value and abs(value) < 1e-100):
+        raise ValueError
+    return value
+
+
+def numeric_columns(rows):
+    result = []
+    for i in range(len(rows[0])):
+        try:
+            if any(row[i].strip() for row in rows):
+                for row in rows:
+                    if row[i].strip():
+                        number(row[i])
+                result.append(i)
+        except ValueError:
+            pass
+    return result
+
+
+def totals(rows, key, metric):
+    groups = {}
+    for row in rows:
+        if row[metric].strip():
+            name = row[key].strip() or '—'
+            groups[name] = groups.get(name, 0) + number(row[metric])
+    return list(groups.items())
+
+
+def compact(value):
+    if 0.01 <= abs(value) < 1e6:
+        label = f'{value:,.2f}'.rstrip('0').rstrip('.')
+        return tr(label, label.translate(str.maketrans(',.', '.,')))
+    return f'{value:.4g}'.replace('.', tr('.', ','))
+
+
+def segment(labels, callback):
+    box = Gtk.Box(homogeneous=True)
+    box.get_style_context().add_class('linked')
+    buttons = []
+    for i, label in enumerate(labels):
+        button = Gtk.RadioButton.new_with_label_from_widget(buttons[0] if i else None, label)
+        button.set_mode(False)
+        button.connect('toggled', lambda b, n=i: callback(n) if b.get_active() else None)
+        box.add(button)
+        buttons.append(button)
+    return box, buttons
+
+
+class Viewer(Gtk.Window):
+    def __init__(self, path):
+        super().__init__(title=tr('Astra Data', 'Astra Veri'))
+        display = Gdk.Display.get_default()
+        geometry = (display.get_primary_monitor() or display.get_monitor(0)).get_geometry()
+        w, h = geometry.width, geometry.height
+        width, height = max(500, int(w*.56)), max(385, int(h*.68))
+        sidebar = min(384, max(308, round(w/4)))
+        left = max(6, min(int(w*.21), w-width-sidebar-20))
+        self.set_default_size(width, height)
+        self.move(geometry.x+left, geometry.y+int(h*.20))
+        self.set_border_width(10)
+        css = Gtk.CssProvider()
+        css.load_from_data(b"""
+            window.data { background: mix(@theme_base_color, #679aac, .06);
+                          color: mix(@theme_fg_color, #4082a4, .22); font-size: 12px; }
+            .data button, .data entry { background: alpha(#679aac, .04); min-height: 22px;
+                border: 1px solid alpha(#679aac,.45); padding: 3px 8px; box-shadow: none; }
+            .data button:hover { background: alpha(#679aac, .16); }
+            .data button:checked { background: alpha(#679aac, .23); font-weight: bold; }
+        """)
+        self.get_style_context().add_class('data')
+        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.set_icon_name('x-office-spreadsheet')
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.add(box)
+        toolbar = Gtk.Box(spacing=6)
+        self.location = Gtk.Entry(editable=False, can_focus=False)
+        self.location.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, 'x-office-spreadsheet')
+        toolbar.pack_start(self.location, True, True, 0)
+        open_button = Gtk.Button(label=tr('Open', 'Aç'))
+        open_button.connect('clicked', self.choose)
+        toolbar.add(open_button)
+        box.pack_start(toolbar, False, False, 0)
+        self.summary = Gtk.Label(xalign=0)
+        self.summary.get_style_context().add_class('dim-label')
+        box.pack_start(self.summary, False, False, 0)
+
+        self.stack = Gtk.Stack()
+        tabs, self.tabs = segment([tr('Table', 'Tablo'), tr('Chart', 'Grafik')],
+                                  lambda i: self.stack.set_visible_child_name(str(i)))
+        box.pack_start(tabs, False, False, 0)
+        box.pack_start(self.stack, True, True, 0)
+        scroll = Gtk.ScrolledWindow()
+        self.table = Gtk.TreeView()
+        self.table.connect('button-press-event', self.context_menu)
+        scroll.add(self.table)
+        self.stack.add_named(scroll, '0')
+
+        chart = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.stack.add_named(chart, '1')
+        controls = Gtk.Box(spacing=6)
+        chart.pack_start(controls, False, False, 0)
+        modes, self.modes = segment([tr('Bars', 'Sütun'), tr('Line', 'Çizgi')],
+                                    lambda _: self.plot.queue_draw())
+        controls.add(modes)
+        self.category = Gtk.ComboBoxText()
+        self.metric = Gtk.ComboBoxText()
+        for label, combo in ((tr('Group', 'Grup'), self.category),
+                             (tr('Value', 'Değer'), self.metric)):
+            controls.add(Gtk.Label(label=label))
+            combo.get_cells()[0].set_property('ellipsize', Pango.EllipsizeMode.END)
+            combo.set_size_request(95, -1)
+            controls.pack_start(combo, True, True, 0)
+            combo.connect('changed', self.refresh)
+        self.plot = Gtk.DrawingArea()
+        self.plot.set_size_request(360, 130)
+        self.plot.connect('draw', self.render)
+        chart.pack_start(self.plot, True, True, 0)
+        self.status = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        self.status.get_style_context().add_class('dim-label')
+        chart.pack_start(self.status, False, False, 0)
+        self.points = []
+        self.show_all()
+        self.load(path)
+
+    def load(self, path):
+        try:
+            labels, rows = read_csv(path)
+        except (ValueError, csv.Error, OSError) as exc:
+            error(self, f'{BAD}\n{str(exc)[:160]}' if str(exc) not in (BAD, LARGE) else str(exc))
+            return
+        if path == SAMPLE and labels == ["City", "Month", "Visitors", "Sales"]:
+            labels = tr(labels, ['Şehir', 'Ay', 'Ziyaretçi', 'Satış'])
+            for row in rows:
+                row[1] = tr(row[1], {'April': 'Nisan', 'May': 'Mayıs'}.get(row[1], row[1]))
+        self.category.remove_all()
+        self.metric.remove_all()
+        self.labels = labels
+        self.rows = rows
+        self.set_title(f"{tr('Astra Data', 'Astra Veri')}  ·  {path.name}")
+        self.location.set_text(str(path))
+        self.summary.set_text((tr('Example    ·    ', 'Örnek    ·    ') if path == SAMPLE else '') +
+                              f"{len(rows)} {tr('rows', 'satır')}    ·    {len(labels)} {tr('columns', 'sütun')}")
+        self.table.set_model(None)
+        for col in self.table.get_columns():
+            self.table.remove_column(col)
+        model = Gtk.ListStore(*([str] * len(labels)))
+        for row in rows:
+            model.append(row)
+        for i, label in enumerate(labels):
+            renderer = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END, ypad=6, single_paragraph_mode=True)
+            col = Gtk.TreeViewColumn(label[:60], renderer, text=i)
+            col.set_resizable(True)
+            col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+            col.set_fixed_width(148)
+            col.set_sort_column_id(i)
+            self.table.append_column(col)
+        self.table.set_model(model)
+        self.table.set_fixed_height_mode(True)
+        metrics = numeric_columns(rows)
+        for i, label in enumerate(labels):
+            self.category.append(str(i), label[:60])
+            if i in metrics:
+                self.metric.append(str(i), label[:60])
+        self.category.set_active(next((i for i in range(len(labels)) if i not in metrics), 0))
+        self.metric.set_active(1 if len(metrics) > 1 and metrics[0] == self.category.get_active() else 0)
+        self.tabs[1].set_sensitive(bool(metrics))
+        self.tabs[1].set_tooltip_text(None if metrics else tr('No numeric fields', 'Sayısal sütun yok'))
+        self.tabs[int(path == SAMPLE and bool(metrics))].set_active(True)
+        self.refresh()
+
+    def choose(self, *_):
+        dlg = Gtk.FileChooserDialog(title=tr('Open CSV', 'CSV aç'), transient_for=self,
+                                    action=Gtk.FileChooserAction.OPEN)
+        dlg.add_buttons(tr('Cancel', 'İptal'), Gtk.ResponseType.CANCEL,
+                        tr('Open', 'Aç'), Gtk.ResponseType.OK)
+        if dlg.run() == Gtk.ResponseType.OK:
+            self.load(Path(dlg.get_filename()))
+        dlg.destroy()
+
+    def context_menu(self, view, event):
+        if event.button != 3:
+            return False
+        hit = view.get_path_at_pos(int(event.x), int(event.y))
+        if not hit:
+            return False
+        view.set_cursor(hit[0])
+        row = view.get_model()[hit[0]]
+        text = '\n'.join(f'{label}: {value}' for label, value in zip(self.labels, row))
+        popup = Gtk.Menu()
+        insert_ask(popup, self, text, ['explain', 'summarize', 'translate'])
+        popup.attach_to_widget(view, None)
+        popup.popup_at_pointer(event)
+        return True
+
+    def refresh(self, *_):
+        ids = [combo.get_active_id() for combo in (self.category, self.metric)]
+        if None in ids:
+            self.points = []
+            return
+        key, metric = map(int, ids)
+        self.points = totals(self.rows, key, metric)
+        self.status.set_text(f"{len(self.points)} {tr('groups', 'grup')}    ·    " +
+                             tr('Sum of ', 'Toplam • ') + self.labels[metric][:40])
+        self.plot.queue_draw()
+
+    def render(self, area, cr):
+        if not self.points:
+            return
+        width, height = area.get_allocated_width(), area.get_allocated_height()
+        fg = area.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        ink = (.13, .24, .32) if fg.red < .55 else (.70, .86, .96)
+        def label(x, y, value, align='center', limit=70):
+            layout = area.create_pango_layout(str(value))
+            layout.set_font_description(Pango.FontDescription('Sans 9'))
+            layout.set_width(int(limit * Pango.SCALE))
+            layout.set_ellipsize(Pango.EllipsizeMode.END)
+            layout.set_single_paragraph_mode(True)
+            layout.set_alignment({'center': Pango.Alignment.CENTER, 'right': Pango.Alignment.RIGHT}[align])
+            cr.set_source_rgba(*ink, .92)
+            cr.move_to(x - limit / (2 if align == 'center' else 1), y)
+            PangoCairo.show_layout(cr, layout)
+        if len(self.points) > 60:
+            label(width/2, height/2, tr('Choose a column with up to 60 groups.',
+                                        'En fazla 60 grubu olan bir sütun seçin.'), limit=width-12)
+            return
+        values = [v for _, v in self.points] + [0]
+        low, high = min(values), max(values)
+        if low == high:
+            high = 1
+        # Round the outer tick, keeping zero on the scale for signed data.
+        step_size = (high - low) / 4
+        unit = 10 ** math.floor(math.log10(step_size))
+        tick = next(f * unit for f in (1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12)
+                    if f * unit >= step_size)
+        first, last_tick = math.floor(low/tick), math.ceil(high/tick)
+        low, high = first * tick, last_tick * tick
+        bottom = height - 30
+        step = (width - 88) / len(self.points)
+        def y(v):
+            return bottom - (v-low)/(high-low)*(bottom-22)
+        cr.set_line_width(1)
+        for n in range(first, last_tick+1):
+            val = n*tick
+            at = round(y(val)) + .5
+            cr.set_source_rgba(*ink, .13)
+            cr.move_to(78, at)
+            cr.line_to(width-10, at)
+            cr.stroke()
+            label(70, at-8, compact(val), 'right')
+        last = None
+        for i, (name, value) in enumerate(self.points):
+            x = 78 + step*(i+.5)
+            cr.set_source_rgb(*ink)
+            if self.modes[0].get_active():
+                bar = min(32, step * .46)
+                cr.rectangle(x-bar/2, y(value), bar, y(0)-y(value))
+                cr.fill()
+            else:
+                if last:
+                    cr.set_line_width(2)
+                    cr.move_to(*last)
+                    cr.line_to(x, y(value))
+                    cr.stroke()
+                cr.arc(x, y(value), 3, 0, math.tau)
+                cr.fill()
+                last = x, y(value)
+            if i % math.ceil(52/step) == 0:
+                label(x, bottom+7, name[:80], limit=max(50, step-3))
+
+
+if __name__ == '__main__':
+    view = Viewer(Path(sys.argv[1]) if len(sys.argv) > 1 else SAMPLE)
+    view.connect('destroy', Gtk.main_quit)
+    Gtk.main()

@@ -6,6 +6,10 @@ Görev çubuğu ve bağlam menüleri aynı yerel GTK penceresini açar. Metin d�
 
 Parola ve oturum bilgileri resmî sitede kalır. Panel tarayıcı profiline, depolanan kimlik bilgilerine, API anahtarına veya hesabın abonelik durumuna erişmez. Hesap doğrulaması ve site tarafından sunulan misafir erişimi OpenAI’nin kontrolündedir. Panel oturum açıldığını bağımsız olarak doğrulayamaz. Sohbet yanıtları tarayıcıda görüntülenir.
 
+## 0.2 sürümünde dosya ve tablo seçimi
+
+Dosyalar içinde açılan küçük soru kutusu, yazılan soruyu ve öğenin adını standart girdiden geçirir. Normal dosyanın boyutu da eklenir. Soru boş bırakılırsa dosya ya da klasör önizlemesi açılır. Veri uygulaması CSV satırını yalnızca o satırın bağlam menüsünden seçilen işlemle panele aktarır. Önizlemedeki kişisel bilgileri kopyalamadan önce denetleyin.
+
 ## Doğrulama
 
 - İzole bir X11 görüntüsü ve yeni oturum D-Bus’ında gerçek ikinci süreçler var olan paneli açtı. Aynı pencere, seçilen işlem ve düzenlenebilir metin test edildi. Salt açma komutu mevcut taslağı korudu.

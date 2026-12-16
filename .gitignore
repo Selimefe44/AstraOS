@@ -5,3 +5,4 @@ __pycache__/
 *.pyc
 *.qcow2
 *.iso
+!/build/AstraOS-0.2.iso.sha256

@@ -27,7 +27,8 @@ ASTRA_ICON = str(LOCAL_PREFIX.parent / 'share/pixmaps/astra-symbol.svg')
 
 # Pinned applications come first in search, followed by installed desktop entries.
 APPS = [
-    ('Files', 'Dosyalar', 'system-file-manager-symbolic', ['thunar']),
+    ('Files', 'Dosyalar', 'system-file-manager-symbolic', ['astra-files']),
+    ('Data', 'Veri', 'view-list-symbolic', ['astra-data']),
     ('Editor', 'Düzenleyici', 'accessories-text-editor-symbolic', ['astra-editor']),
     ('Notes', 'Notlar', 'document-new-symbolic', ['astra-notes']),
     ('Terminal', 'Terminal', 'utilities-terminal-symbolic', ['astra-terminal']),
@@ -121,24 +122,49 @@ class Shelf:
     def tr(self, en, tr):
         return tr if self.prefs['language'] == 'tr' else en
 
+    def live_info(self, anchor):
+        box = self.open(anchor, self.tr('Live session', 'Geçici oturum'), 'live')
+        msg = Gtk.Label(xalign=0, label=self.tr(
+            'Files saved here are lost on shutdown. Copy important work to persistent storage first.',
+            'Buraya kaydettiğin dosyalar kapanışta silinir. Önce önemli dosyalarını kalıcı bir yere kopyala.'))
+        msg.set_line_wrap(True)
+        msg.set_max_width_chars(32)
+        box.pack_start(msg, False, False, 4)
+        action(box, self.tr('Open installer', 'Kurulum aracını aç'), 'drive-harddisk-symbolic',
+               lambda _: self.run(['astra-install']))
+        self.present()
+
     def build(self):
         if self.win.get_child():
             self.win.remove(self.win.get_child())
-        self.row = Gtk.Box(spacing=3)
-        self.row.set_border_width(3)
+        self.row = Gtk.Box(spacing=2)
+        self.row.set_border_width(2)
         self.win.add(self.row)
         self.start = action(self.row, self.tr('Applications', 'Uygulamalar'), ASTRA_ICON, self.launcher, visible=False)
         self.ask = style(action(self.row, 'Ask ChatGPT', ASK_ICON, lambda _: self.run(['astra-ask'])), 'ask')
-        self.row.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 3)
-        self.files = action(self.row, self.tr('Files', 'Dosyalar'), 'folder-symbolic',
-                            lambda _: self.run(['thunar']), visible=False)
+        self.shortcut = style(Gtk.Label(label=self.tr('Ctrl  Super  Space', 'Ctrl  Super  Boşluk')), 'astra-keys')
+        self.ask.get_child().pack_start(self.shortcut, False, False, 1)
+        self.ask.set_tooltip_text('Ask ChatGPT  ·  Ctrl + Super + Space')
+        self.row.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 2)
+        self.pins = []
+        for i in (3, 2, 0, 4, 1):
+            en, tr, name, cmd = APPS[i]
+            pin = action(self.row, self.tr(en, tr), name, lambda _, c=cmd: self.run(c))
+            if i == 0:
+                self.files = pin
+            self.pins.append(pin)
+        self.row.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 2)
         self.tasks = Gtk.Box(spacing=2)
         self.row.pack_start(self.tasks, True, True, 0)
+        if Path('/run/live/medium/live/zz-astra.squashfs').exists():
+            live = action(self.row, 'Live', None, self.live_info)
+            style(live, 'live')
+            live.set_tooltip_text(self.tr('Temporary files · Installation', 'Geçici dosyalar · Kurulum'))
         self.work = action(self.row, self.tr('Workspaces', 'Çalışma alanları'),
                            'view-grid-symbolic', self.workspaces, visible=False)
         self.controls = action(self.row, self.tr('System controls', 'Sistem denetimleri'),
                                'preferences-system-symbolic', self.controls_menu, visible=False)
-        self.bell = action(self.row, self.tr('Notifications', 'Bildirimler'), 'dialog-information-symbolic',
+        self.bell = action(self.row, self.tr('Notifications', 'Bildirimler'), 'preferences-system-notifications-symbolic',
                            self.notice_menu, visible=False)
         self.clock = style(Gtk.Label(), 'astra-clock')
         self.row.pack_start(self.clock, False, False, 8)
@@ -151,7 +177,13 @@ class Shelf:
         if not monitor:
             return
         rect = monitor.get_geometry()
-        self.height = max(42, self.row.get_preferred_height()[0] + 2)
+        self.width = rect.width
+        self.shortcut.set_visible(rect.width >= 1180)
+        for pin in self.pins:
+            pin.get_child().get_children()[1].set_visible(rect.width >= 1000)
+            pin.set_visible(rect.width >= 740 or pin is self.files)
+        self.update_clock()
+        self.height = max(38, self.row.get_preferred_height()[0] + 1)
         self.win.set_size_request(rect.width, self.height)
         self.win.resize(rect.width, self.height)
         self.win.move(rect.x, rect.y + rect.height - self.height)
@@ -161,20 +193,29 @@ class Shelf:
             bottom = self.height + self.screen.get_height() - rect.y - rect.height
             self.x.reserve_bottom(win.get_xid(), bottom * scale, rect.x * scale,
                                   (rect.x + rect.width) * scale - 1)
+        self.state = None
+        self.refresh_windows()
 
     def apply_style(self):
         dark = self.prefs['theme'] == 'dark'
         surface, ink, muted, edge, tint, accent = (
-            ('#202323','#f6f3e9','#acb8b3','#434b48','#323c36','#cdf5cf') if dark else
-            ('#f8f8f1','#1e2924','#4e5c55','#d6dcd4','#e3ece1','#234c39'))
+            ('#172938','#e5f3fa','#b8ccd6','#395064','#29465b','#f5b17a') if dark else
+            ('#f4f9fa','#193649','#465f70','#b9cdd5','#dcecf2','#914618'))
         css = '''
         #astra-shelf, window.astra-popover { background-color: SURFACE; color: INK; }
         #astra-shelf { border-top: 1px solid EDGE; }
         #astra-shelf button, .astra-popover button { color: INK; background: transparent;
-          border: 0; box-shadow: none; border-radius: 6px; padding: 4px 8px; min-height: 22px; }
+          border: 0; box-shadow: none; border-radius: 5px; padding: 4px 7px; min-height: 21px; }
         #astra-shelf button:hover, .astra-popover button:hover, #astra-shelf button.active {
           background-color: TINT; }
-        #astra-shelf button.ask { background-color: TINT; color: ACCENT; font-weight: bold; }
+        #astra-shelf { font-size: 12px; }
+        #astra-shelf button { padding: 1px 6px; min-width: 16px; }
+        #astra-shelf button.ask { border: 1px solid EDGE; font-weight: bold; padding: 1px 9px; }
+        #astra-shelf button.live { color: ACCENT; font-weight: bold; border-bottom: 2px solid #cf793e; }
+        #astra-shelf button.active { border-bottom: 2px solid MUTED; }
+        #astra-shelf .astra-keys { font-size: 10px; font-weight: normal; color: MUTED; }
+        .astra-popover entry { background: TINT; color: INK; border: 1px solid EDGE; box-shadow: none; }
+        .astra-popover separator, #astra-shelf separator { background: EDGE; }
         #astra-shelf button.unread { color: ACCENT; border-bottom: 2px solid ACCENT; }
         .astra-heading { color: INK; font-size: 21px; font-family: Georgia, "DejaVu Serif", serif; }
         .astra-clock, .astra-details { color: MUTED; }
@@ -190,7 +231,10 @@ class Shelf:
 
     def update_clock(self):
         now = datetime.now()
-        self.clock.set_text(now.strftime('%H:%M'))
+        months = self.tr('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
+                         'Oca Şub Mar Nis May Haz Tem Ağu Eyl Eki Kas Ara').split()
+        date = f'{now.day} {months[now.month-1]}   ' if getattr(self, 'width', 0) >= 930 else ''
+        self.clock.set_text(date + now.strftime('%H:%M'))
         self.clock.set_tooltip_text(now.strftime('%Y-%m-%d'))
         return True
 
@@ -208,13 +252,14 @@ class Shelf:
         self.work.set_tooltip_text(self.tr('Workspace', 'Çalışma alanı') + f' {current+1}/{count}')
         for child in self.tasks.get_children():
             child.destroy()
-        # Cap the shelf at three titles on narrow screens, six on wide screens.
-        limit = max(1, min(6, (self.win.get_size()[0] - 370) // 130))
+        # Reserve the actual requisition of fixed controls, including translated labels.
+        room = self.width - self.row.get_preferred_width()[1] - 54
+        limit = max(0, min(6, room // 110))
         for xid, title in windows[:limit]:
             button = Gtk.Button()
             button.set_relief(Gtk.ReliefStyle.NONE)
-            label = Gtk.Label(label=title)
-            label.set_max_width_chars(16)
+            label = Gtk.Label(label='Ask ChatGPT' if title == 'astra-ask' else title)
+            label.set_max_width_chars(11)
             label.set_ellipsize(Pango.EllipsizeMode.END)
             button.add(label)
             button.set_tooltip_text(title)
@@ -238,7 +283,7 @@ class Shelf:
     def open(self, anchor, title, kind, width=280):
         self.dismiss()
         self.popup_kind = kind
-        # On X11 a GtkPopover is clipped by the 42px dock's native window.
+        # On X11 a GtkPopover is clipped by the dock's native window.
         popup = self.popup = style(Gtk.Window(), 'astra-popover')
         popup.set_decorated(False)
         popup.set_resizable(False)
@@ -331,7 +376,7 @@ class Shelf:
             self.error(err)
 
     def launcher(self, anchor):
-        box = self.open(anchor, self.tr('Applications', 'Uygulamalar'), 'launcher', 300)
+        box = self.open(anchor, 'AstraOS', 'launcher', 320)
         search = Gtk.SearchEntry()
         search.set_placeholder_text(self.tr('Search applications', 'Uygulama ara'))
         box.pack_start(search, False, False, 0)
@@ -347,6 +392,11 @@ class Shelf:
             title = self.tr(en, tr)
             buttons.append((title, action(entries, title, name, lambda _, c=cmd: self.run(c))))
             pinned.add(cmd[0])
+        if Path('/run/live/medium/live/zz-astra.squashfs').exists():
+            title = self.tr('Install AstraOS', 'AstraOS’u Kur')
+            buttons.append((title, action(entries, title, 'drive-harddisk-symbolic',
+                                          lambda _: self.run(['astra-install']))))
+            pinned.add('astra-install')
         for app in sorted(Gio.AppInfo.get_all(), key=lambda a: a.get_display_name().casefold()):
             if not app.should_show() or (app.get_executable() or '').split('/')[-1] in pinned:
                 continue
@@ -401,6 +451,9 @@ class Shelf:
         self.dismiss()
         dialog = Gtk.MessageDialog(transient_for=self.win, modal=True, message_type=Gtk.MessageType.QUESTION,
                                    buttons=Gtk.ButtonsType.NONE, text=title + '?')
+        if Path('/run/live/medium/live/zz-astra.squashfs').exists():
+            dialog.format_secondary_text(self.tr('Live session files will be lost.',
+                                                 'Geçici oturumdaki dosyalar silinecek.'))
         dialog.add_button(self.tr('Cancel', 'Vazgeç'), Gtk.ResponseType.CANCEL)
         dialog.add_button(title, Gtk.ResponseType.OK)
         def respond(d, answer):

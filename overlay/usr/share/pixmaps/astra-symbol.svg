@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
 <title>AstraOS</title>
-<rect width="96" height="96" rx="23" fill="#18313b"/>
-<path d="M18 71 47 18h7L39 57l-9 14z" fill="#ace8ce"/>
-<path d="M51 37 77 71H59L46 52z" fill="#f6c88b"/>
-<path d="m44 61 5 5-7 7-5-5z" fill="#ecf4e8"/>
+<rect width="96" height="96" rx="23" fill="#132c40"/>
+<path d="M18 71 47 18h7L39 57l-9 14z" fill="#e3f4f8"/>
+<path d="M51 37 77 71H59L46 52z" fill="#f09454"/>
+<path d="m44 61 5 5-7 7-5-5z" fill="#ffe3bc"/>
 </svg>

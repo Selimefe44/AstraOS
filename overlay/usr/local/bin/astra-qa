@@ -74,7 +74,7 @@ def main():
             "uid": os.getuid(), "cpu_count": os.cpu_count(),
             "firmware": "uefi" if Path("/sys/firmware/efi").exists() else "bios",
             "executable_present": {name: shutil.which(name) is not None for name in
-                ["astra-desktop", "astra-ask", "astra-editor", "astra-terminal", "astra-notes", "thunar",
+                ["astra-desktop", "astra-ask", "astra-files", "astra-data", "astra-editor", "astra-terminal", "astra-notes", "thunar",
                  "nmcli", "bluetoothctl", "pactl"]},
             "display_env": bool(os.environ.get("DISPLAY"))}
     if shutil.which("systemctl"):
