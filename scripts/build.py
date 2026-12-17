@@ -82,7 +82,7 @@ def build(base, output, stage):
         maps[name] = path
     for name, content in boot_entries().items():
         mapped(name, content.encode())
-    mapped(".disk/info", b"AstraOS 0.2 amd64 Live and Installer\n")
+    mapped(".disk/info", b"AstraOS 0.3 amd64 Live and Installer\n")
     theme = "usr/share/plymouth/themes/astra"
     files = {str(p.relative_to(overlay)): p.read_bytes() for p in (overlay / theme).iterdir() if p.is_file()}
     files["etc/plymouth/plymouthd.conf"] = (overlay / "etc/plymouth/plymouthd.conf").read_bytes()
@@ -111,7 +111,7 @@ def build(base, output, stage):
                 records["./" + target] = digest(local, algorithm)
         mapped(name, "".join(f"{records[p]}  {p}\n" for p in sorted(records)).encode())
     args = ["xorriso", "-indev", "stdio:" + str(base), "-outdev", "stdio:" + str(output), "-boot_image", "any", "replay",
-            "-volid", "AstraOS_0_2", "-publisher", "AstraOS", "-application_id", "AstraOS Live",
+            "-volid", "AstraOS_0_3", "-publisher", "AstraOS", "-application_id", "AstraOS Live",
             "-volume_date", "uuid", "2026112100000000"]
     if base_hash == BASE_HASH:
         args += ["-rm_r", "/install", "/pool-udeb", "--"]

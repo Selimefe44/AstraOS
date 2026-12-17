@@ -34,3 +34,4 @@ check_display 1024x768 data-smoke light tr
 check_display 1024x768 files-smoke dark tr
 export ASTRA_TEST_VTE=1
 check_display 1024x768 test-ask light en
+check_display 1024x768 ask-session light tr

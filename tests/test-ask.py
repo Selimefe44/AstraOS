@@ -16,7 +16,11 @@ from gi.repository import Gdk, GLib, Gtk
 root = Path(__file__).resolve().parents[1]
 exe = root / "overlay/usr/local/bin/astra-ask"
 module = runpy.run_path(str(exe), run_name="astra_ask_qa")
-app = module["Ask"]()
+# Isolate even manual test invocations from local credentials.
+scratch = tempfile.TemporaryDirectory()
+real_store = module["accounts"].Store
+with patch.object(module["accounts"], "Store", lambda: real_store(scratch.name)):
+    app = module["Ask"]()
 app.register(None)
 assert not app.get_is_remote(), "use a disposable session bus"
 app.activate()
@@ -59,8 +63,7 @@ assert app.window is window and len(app.get_windows()) == 1
 assert app.action.get_active_id() == "summarize"
 assert preview_text() == "AstraOS release notes"
 assert clipboard.wait_for_text() == "original clipboard"
-app.copy.clicked()
-assert clipboard.wait_for_text().endswith("\n\nAstraOS release notes")
+assert not app.send.get_sensitive()
 launch()
 assert preview_text() == "AstraOS release notes"
 with tempfile.TemporaryDirectory() as directory:
@@ -80,7 +83,7 @@ def expect_preview(fragment):
         assert time.monotonic() < deadline, "context did not reach Ask"
         time.sleep(.02)
     assert app.window is window and len(app.get_windows()) == 1
-    assert clipboard.wait_for_text().endswith("AstraOS release notes")
+    assert clipboard.wait_for_text() == "original clipboard"
 
 
 # Follow the Files → question → single panel route without reading CSV contents.
@@ -139,7 +142,7 @@ for notes, expected_action in [(False, "fix"), (True, "edit")]:
         assert time.monotonic() < deadline, "editor context did not reach Ask panel"
         time.sleep(0.01)
     assert app.action.get_active_id() == expected_action
-    assert clipboard.wait_for_text().endswith("AstraOS release notes")
+    assert clipboard.wait_for_text() == "original clipboard"
     menu.destroy()
     editor.destroy()
 if os.getenv("ASTRA_TEST_VTE"):
@@ -183,15 +186,113 @@ if os.getenv("ASTRA_TEST_VTE"):
         assert time.monotonic() < deadline, "terminal selection did not reach Ask panel"
         time.sleep(0.01)
     assert app.action.get_active_id() == "explain"
-    assert clipboard.wait_for_text().endswith("AstraOS release notes")
+    assert clipboard.wait_for_text() == "original clipboard"
     print("PASS VTE terminal selection and Explain menu")
-with patch.object(Gtk, "show_uri_on_window") as show:
-    app.open_login()
-    show.assert_called_once_with(window, "https://chatgpt.com/auth/login", Gdk.CURRENT_TIME)
+def wait_for(predicate):
+    deadline = time.monotonic() + 6
+    while not predicate():
+        drain()
+        assert time.monotonic() < deadline, "worker did not finish"
+        time.sleep(.01)
+    drain()
+
+
+def text_log():
+    b = app.transcript
+    return b.get_text(*b.get_bounds(), False)
+
+
+def sign_in(host, previous, browse, cancel):
+    assert browse("https://auth.openai.com/api/accounts/authorize")
+    return dict(client_id="example", subject="example", email="test@example.invalid",
+                scopes=[module["accounts"].PLAN], access_token="fixture", refresh_token="dummy",
+                expires_at=time.time() + 600)
+
+
+def reply(token, host, messages, emit, cancel):
+    assert token == "fixture"
+    emit("Merhaba")
+    emit(" dünya")
+    return "Merhaba dünya"
+
+
+def interrupt(token, host, messages, emit, cancel):
+    emit("partial")
+    assert cancel.wait(5)
+    raise RuntimeError("cancelled")
+
+
+launch("--stdin", "--action", "explain", data="ls -lh ~/Documents")
+with (patch.object(Gtk, "show_uri_on_window", return_value=True) as show,
+     patch.object(module["login"], "login", side_effect=sign_in),
+     patch.object(module["inference"], "stream", side_effect=reply) as api,
+     patch.object(app, "welcome") as welcome,
+     patch.object(module["accounts"], "_revoke", return_value=True)):
+    app.signin.clicked()
+    wait_for(lambda: not app.busy)
+    welcome.assert_called_once()
+    show.assert_called_once_with(window, "https://auth.openai.com/api/accounts/authorize", Gdk.CURRENT_TIME)
+    assert not api.called and app.send.get_sensitive() and app.usage.get_visible()
+    assert real_store(scratch.name).token() == "fixture"
+    app.send.clicked()
+    wait_for(lambda: not app.busy)
+    assert api.call_args.args[2][0]["content"].endswith("ls -lh ~/Documents")
+    assert "Merhaba dünya" in text_log() and not preview_text()
+    app.preview.get_buffer().set_text("devam")
+    app.send.clicked()
+    wait_for(lambda: not app.busy)
+    assert [m["role"] for m in api.call_args.args[2]] == ["user", "assistant", "user"]
+    assert api.call_count == 2
+    app.preview.get_buffer().set_text("stop me")
+    api.side_effect = interrupt
+    app.send.clicked()
+    wait_for(lambda: "partial" in text_log())
+    app.stop.clicked()
+    wait_for(lambda: not app.busy)
+    assert len(app.history) == 4 and preview_text() == "stop me"
+    api.side_effect = RuntimeError("limit")
+    app.send.clicked()
+    wait_for(lambda: not app.busy)
+    assert api.call_count == 4 and preview_text() == "stop me" and len(app.history) == 4
+    assert clipboard.wait_for_text() == "original clipboard"
+    # Starting a second login must not switch accounts until validation succeeds.
+    with patch.object(module["login"], "login", side_effect=RuntimeError("denied")):
+        app.select(None)
+        wait_for(lambda: not app.busy)
+        assert app.store.active == "example" and len(app.history) == 4
+    another = sign_in(None, None, lambda _: True, None)
+    another.update(client_id="two", subject="second")
+    with patch.object(module["login"], "login", return_value=another):
+        app.select(None)
+        wait_for(lambda: not app.busy)
+        assert app.store.active == "two" and not app.history and not preview_text()
+    app.select("example")
+    app.new.clicked()
+    api.side_effect = reply
+    for i in range(10):
+        app.preview.get_buffer().set_text(f"turn {i}")
+        app.send.clicked()
+        wait_for(lambda: not app.busy)
+    assert len(app.history) == 16 and app.history[0]["content"] == "turn 2"
+    assert api.call_args.args[2][0]["content"] == "turn 1"
+    assert len(api.call_args.args[2]) == 17
+    app.new.clicked()
+    assert not app.history and not preview_text() and "Merhaba" not in text_log()
+    app.account.get_popup().get_children()[-1].activate()
+    wait_for(lambda: not app.busy)
+    assert not app.signed_in()
+    app.signin.clicked()
+    wait_for(lambda: not app.busy)
+    welcome.assert_called_once()
+    assert app.signed_in()
+    app.account.get_popup().get_children()[-1].activate()
+    wait_for(lambda: not app.busy)
+    assert not app.signed_in()
+print("PASS native chat with offline fixtures, approval, persisted session, context, Stop, limit, reset and logout")
 launch("--stdin", "--action", "explain", data="ls -lh ~/Documents")
 drain()
 if target := os.getenv("ASTRA_ASK_SCREENSHOT"):
     w = window.get_window()
     shot = Gdk.pixbuf_get_from_window(w, 0, 0, w.get_width(), w.get_height())
     shot.savev(target, "png", [], [])
-print("PASS D-Bus handoff, single window, prompt review, explicit copy, file and folder metadata, editor and notes menu selection, fixed sign-in URL")
+print("PASS D-Bus handoff, single window, prompt review, unchanged clipboard, file and folder metadata, editor and notes menu selection, browser authorization")

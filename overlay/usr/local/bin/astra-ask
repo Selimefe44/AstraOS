@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""AstraOS's local preview and browser handoff for Ask ChatGPT."""
+"""AstraOS's native conversation panel for Ask ChatGPT."""
 import argparse
 import json
 import locale
@@ -7,6 +7,7 @@ import os
 import stat
 import subprocess
 import sys
+import threading
 from itertools import islice
 from pathlib import Path
 
@@ -15,7 +16,12 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
-LOGIN = "https://chatgpt.com/auth/login"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "share/astra/chat"))
+import accounts
+import inference
+import login
+
+USAGE = "https://chatgpt.com/settings/usage"
 LIMIT = 65536
 ACTIONS = {
     "ask": ("Ask", "Sor"),
@@ -48,6 +54,13 @@ class Ask(Gtk.Application):
         super().__init__(application_id="org.astraos.AskChatGPT",
                          flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.window = None
+        self.busy = None
+        self.close_when_done = False
+        self.history = []
+        try:
+            self.store = accounts.Store()
+        except RuntimeError:
+            self.store = None
         prefs = preferences()
         self.tr = prefs.get("language", (locale.getlocale()[0] or "")[:2]) == "tr"
         self.dark = prefs.get("theme") == "dark"
@@ -66,6 +79,7 @@ class Ask(Gtk.Application):
 
     def do_activate(self):
         self.ensure_window()
+        self.close_when_done = False
         self.window.deiconify()
         self.window.present()
 
@@ -106,8 +120,11 @@ class Ask(Gtk.Application):
             padding: 2px 5px; min-height: 22px; min-width: 16px; }
         .astra-ask button:hover { background: TINT; }
         .astra-ask .sheet button, .astra-ask .link { font-weight: bold; font-size: 12px; }
-        .astra-ask .sheet button.confirm { border-color: EDGE; background: TINT; }
-        .astra-ask .sheet button.confirm:hover { background: INK; color: PAPER; }
+        .astra-ask button.confirm { border-color: EDGE; background: TINT; }
+        .astra-ask button.confirm:hover { background: INK; color: PAPER; }
+        .astra-ask .auth { background: #141414; color: white; border-radius: 16px; padding: 6px 9px; }
+        .astra-ask .auth:hover { background: #343434; }
+        .astra-ask .account { font-weight: bold; font-size: 12px; }
         .astra-ask button:disabled { opacity: 0.50; }
         .astra-ask .footer { border-top: 1px solid EDGE; padding: 10px 12px 6px; }
         .astra-ask .footer button { font-size: 11px; padding: 3px 1px; }
@@ -126,6 +143,7 @@ class Ask(Gtk.Application):
         w.set_icon_name("astra-ask")
         w.set_resizable(True)
         w.connect("destroy", self.clear_window)
+        w.connect("delete-event", self.closing)
         self.styled(w, "astra-ask")
         self.apply_style()
         header = Gtk.HeaderBar()
@@ -135,18 +153,46 @@ class Ask(Gtk.Application):
         w.set_titlebar(header)
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         w.add(root)
-        page = Gtk.ScrolledWindow()
-        page.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        root.pack_start(page, True, True, 0)
-        box = self.styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8), "body")
-        page.add(box)
-
-        top = Gtk.Box(spacing=6)
-        top.add(self.label("●", "dot"))
-        top.add(self.label(self.T("Local draft", "Yerel taslak"), "section"))
-        self.counter = self.label("")
-        top.pack_end(self.counter, False, False, 0)
+        box = self.styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5), "body")
+        root.pack_start(box, True, True, 0)
+        top = Gtk.Box(spacing=4)
+        self.account = self.styled(Gtk.MenuButton(), "account")
+        self.account_name = Gtk.Label(xalign=0)
+        self.account_name.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        self.account_name.set_max_width_chars(17)
+        self.account.add(self.account_name)
+        top.pack_start(self.account, True, True, 0)
+        self.new = Gtk.Button(label=self.T("+ New chat", "+ Yeni sohbet"))
+        self.new.connect("clicked", self.clear_chat)
+        top.pack_end(self.new, False, False, 0)
         box.add(top)
+        self.signin = self.styled(Gtk.Button(label=self.T("Continue with ChatGPT", "ChatGPT ile devam et")), "auth")
+        self.signin.set_image(Gtk.Image.new_from_icon_name("astra-ask", Gtk.IconSize.MENU))
+        self.signin.set_always_show_image(True)
+        self.signin.connect("clicked", self.sign_in)
+        box.add(self.signin)
+
+        self.log = Gtk.TextView(editable=False, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD_CHAR,
+                                left_margin=11, right_margin=11, top_margin=12, bottom_margin=10)
+        self.log.get_accessible().set_name(self.T("Conversation", "Sohbet"))
+        self.transcript = self.log.get_buffer()
+        self.transcript.create_tag("author", weight=Pango.Weight.BOLD, scale=0.93,
+                                   foreground="#83d7c7" if self.dark else "#106352", pixels_below_lines=3)
+        self.transcript.create_tag("title", family="DejaVu Serif", weight=Pango.Weight.BOLD, scale=1.18)
+        self.end = self.transcript.create_mark(None, self.transcript.get_end_iter(), False)
+        self.feed = self.styled(Gtk.ScrolledWindow(), "sheet")
+        self.feed.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.feed.add(self.log)
+        box.pack_start(self.feed, True, True, 0)
+        self.status = self.label("", "section")
+        box.add(self.status)
+        self.usage = Gtk.Box(spacing=2)
+        self.usage.pack_start(self.label(self.T("Using ChatGPT plan", "ChatGPT planı kullanılıyor")), True, True, 0)
+        self.manage = self.styled(Gtk.Button(label=self.T("Manage usage", "Kullanımı yönet")), "link")
+        self.manage.connect("clicked", lambda *_: self.browse(USAGE))
+        self.usage.pack_end(self.manage, False, False, 0)
+        box.add(self.usage)
+        self.counter = self.label("")
         sheet = self.styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "sheet")
         box.add(sheet)
         bar = Gtk.Box(spacing=4, border_width=4)
@@ -156,9 +202,9 @@ class Ask(Gtk.Application):
         self.action.set_active_id("ask")
         self.action.get_accessible().set_name(self.T("Prompt action", "İstem türü"))
         bar.add(self.action)
-        clear = Gtk.Button(label=self.T("Clear", "Temizle"))
-        clear.connect("clicked", self.reset)
-        bar.pack_end(clear, False, False, 0)
+        self.clear = Gtk.Button(label=self.T("Clear", "Temizle"))
+        self.clear.connect("clicked", self.reset)
+        bar.pack_end(self.clear, False, False, 0)
         sheet.add(bar)
         sheet.add(Gtk.Separator())
         self.preview = Gtk.TextView()
@@ -183,20 +229,17 @@ class Ask(Gtk.Application):
         overlay.set_overlay_pass_through(self.placeholder, True)
         sheet.add(overlay)
         sheet.add(Gtk.Separator())
-        self.copy = self.styled(Gtk.Button(label=self.T("Approve and copy prompt", "Onayla ve istemi kopyala")), "confirm")
-        self.copy.connect("clicked", self.copy_prompt)
-        row = Gtk.Box(border_width=6)
-        row.pack_start(self.copy, True, True, 0)
+        row = Gtk.Box(spacing=3, border_width=5)
+        row.add(self.counter)
+        self.send = self.styled(Gtk.Button(label=self.T("Approve & send", "Onayla ve gönder")), "confirm")
+        self.send.set_tooltip_text("Ctrl + Enter")
+        self.send.connect("clicked", self.send_prompt)
+        self.preview.connect("key-press-event", self.key)
+        row.pack_end(self.send, False, False, 0)
+        self.stop = Gtk.Button(label=self.T("Stop", "Durdur"))
+        self.stop.connect("clicked", self.cancel_job)
+        row.pack_end(self.stop, False, False, 0)
         sheet.add(row)
-        self.status = self.label("", "section")
-        box.add(self.status)
-        go = self.styled(Gtk.Button(label=self.T("Open ChatGPT sign-in", "ChatGPT girişini aç")), "link")
-        go.set_image(Gtk.Image.new_from_icon_name("external-link-symbolic" if Gtk.IconTheme.get_default().has_icon("external-link-symbolic") else "go-next-symbolic", Gtk.IconSize.MENU))
-        go.set_image_position(Gtk.PositionType.RIGHT)
-        go.set_always_show_image(True)
-        go.set_halign(Gtk.Align.START)
-        go.connect("clicked", self.open_login)
-        box.add(go)
         self.hint = self.label("")
         box.add(self.hint)
         self.set_hint(False)
@@ -220,19 +263,23 @@ class Ask(Gtk.Application):
         root.pack_end(footer, False, False, 0)
 
         buf = self.preview.get_buffer()
-        buf.connect("changed", self.update_copy)
-        self.action.connect("changed", lambda *_: self.update_copy(buf))
+        buf.connect("changed", self.update_send)
+        self.action.connect("changed", lambda *_: self.update_send(buf))
         display = w.get_display()
         monitor = display.get_primary_monitor() or display.get_monitor(0)
         area = monitor.get_workarea()
-        width = min(384, max(308, round(area.width / 4)))
+        width = min(398, max(328, round(area.width * 0.28)))
         height = area.height
-        scroll.set_min_content_height(min(240, max(94, round(height * 0.29))))
+        scroll.set_min_content_height(min(98, max(62, round(height * 0.12))))
         # GTK's client size excludes header and resize handles. Account for
         # both so that the shelf never obscures the bottom row.
         w.set_default_size(width, max(180, height - 52))
         w.move(area.x + area.width - width, area.y)
         w.show_all()
+        self.sync_account()
+        self.show_history()
+        if not self.store:
+            self.error("storage")
         def align():
             if w.get_window():
                 frame = w.get_window().get_frame_extents()
@@ -242,7 +289,7 @@ class Ask(Gtk.Application):
             return GLib.SOURCE_REMOVE
         GLib.idle_add(align)
         self.preview.grab_focus()
-        self.update_copy(buf)
+        self.update_send(buf)
 
     def launch(self, _, tool):
         try:
@@ -256,28 +303,37 @@ class Ask(Gtk.Application):
         self.set_hint(False)
         self.preview.grab_focus()
 
+    def closing(self, *_):
+        if self.busy:
+            self.cancel_job()
+            self.window.hide()
+            self.close_when_done = True
+            return True
+        return False
+
     def clear_window(self, *_):
+        self.history.clear()
         self.window = None
 
     def set_hint(self, attachment):
-        message = self.T(
-            "Paste and send in your browser. Nothing is sent automatically.",
-            "Tarayıcıda yapıştırıp gönder. Hiçbir içerik otomatik gönderilmez.")
-        if attachment:
-            message += " " + self.T(
-                "Attach files manually in ChatGPT.",
-                "Dosyayı ChatGPT’de kendin ekle.")
-        self.hint.set_text(message)
+        self.hint.set_text(self.T("Only the preview and recent conversation are sent. No file upload.",
+                                  "Yalnızca önizleme ve son konuşma gönderilir. Dosya yüklenmez.")
+                           if attachment else self.T("Sends the draft and up to 8 recent exchanges. New chat clears context.",
+                                  "Taslak ve son 8 soru-cevap gönderilir. Yeni sohbet bağlamı siler."))
 
     def receive(self, payload):
         self.ensure_window()
+        if self.busy:
+            self.do_activate()
+            self.status.set_text(self.T("Busy. Select again when done.", "İşlem bitince tekrar seç."))
+            return
         if payload["kind"] == "text":
             self.action.set_active_id(payload["action"])
             self.preview.get_buffer().set_text(payload["text"])
             self.set_hint(False)
         elif payload["kind"] == "file":
             self.file_preview(Path(payload["path"]))
-        self.update_copy(self.preview.get_buffer())
+        self.update_send(self.preview.get_buffer())
         self.do_activate()
 
     def file_preview(self, path):
@@ -303,28 +359,259 @@ class Ask(Gtk.Application):
             self.set_hint(False)
         self.preview.get_buffer().set_text(summary)
 
-    def update_copy(self, buf):
-        count = buf.get_char_count()
-        self.copy.set_sensitive(count > 0)
-        self.placeholder.set_visible(count == 0)
-        self.counter.set_text(str(count) + self.T(" characters", " karakter"))
-        self.status.set_text(self.T("Review before copying", "Kopyalamadan önce gözden geçir")
-                             if count else self.T("Waiting for a draft", "İstem bekleniyor"))
+    def signed_in(self):
+        return bool(self.store and self.store.accounts.get(self.store.active, {}).get("access_token"))
 
-    def copy_prompt(self, *_):
+    def sync_account(self):
+        active = self.signed_in()
+        self.account.set_tooltip_text(None)
+        self.account_name.set_text(self.T("Accounts", "Hesaplar") + " ▾")
+        menu = Gtk.Menu()
+
+        def item(label, callback):
+            button = Gtk.MenuItem(label=label)
+            button.connect("activate", callback)
+            menu.append(button)
+
+        if self.store:
+            for index, (client, record) in enumerate(self.store.accounts.items(), 1):
+                name = f"{index} · " + safe_name(record.get("email") or "ChatGPT")[:50]
+                current = self.store.active == client
+                if current:
+                    self.account_name.set_text(name + " ▾")
+                    self.account.set_tooltip_text(name)
+                if not record.get("access_token"):
+                    name += self.T(" (signed out)", " (çıkış yapıldı)")
+                item(("✓ " if current else "") + name, lambda _, c=client: self.select(c))
+            item(self.T("Add account", "Hesap ekle"), lambda _: self.select(None))
+            if active:
+                item(self.T("Sign out", "Çıkış yap"), lambda _: self.work("logout", self.store.logout))
+        menu.show_all()
+        self.account.set_popup(menu)
+        self.account.set_sensitive(bool(self.store and self.store.accounts and not self.busy))
+        self.signin.set_visible(not active and self.busy != "login")
+        self.signin.set_sensitive(bool(self.store and not self.busy))
+        self.usage.set_visible(active)
+        self.new.set_sensitive(not self.busy)
+        self.preview.set_editable(not self.busy)
+        self.action.set_sensitive(not self.busy)
+        self.clear.set_sensitive(not self.busy)
+        self.stop.set_visible(self.busy in ("login", "send"))
+        self.stop.set_sensitive(True)
+        self.send.set_visible(not self.busy)
+        self.update_send(self.preview.get_buffer())
+
+    def select(self, client):
+        if self.busy or (client is not None and self.store.active == client):
+            return
+        if client is None:
+            self.sign_in(add=True)
+            return
+        try:
+            self.store.select(client)
+        except RuntimeError:
+            self.store = None
+            self.clear_chat()
+            self.sync_account()
+            self.error("storage")
+            return
+        self.account.set_tooltip_text(None)
+        self.sync_account()
+        self.clear_chat()
+
+
+    def update_send(self, buf):
+        count = buf.get_char_count()
+        self.placeholder.set_visible(count == 0)
+        self.counter.set_text(str(count) + self.T(" chars", " karakter"))
+        allowed = 0 < count <= LIMIT and len(buf.get_text(*buf.get_bounds(), False).encode()) <= LIMIT
+        if count and not allowed:
+            self.counter.set_text(self.T("Over 64 KiB", "64 KiB aşıldı"))
+        self.send.set_sensitive(bool(allowed and not self.busy and self.signed_in()))
+        self.counter.set_tooltip_text(self.T("Maximum 64 KiB", "En fazla 64 KiB"))
+
+    def key(self, _, event):
+        if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and event.state & Gdk.ModifierType.CONTROL_MASK:
+            self.send_prompt()
+            return True
+        return False
+
+    def clear_chat(self, *_):
+        self.history.clear()
+        self.reset()
+        self.status.set_text("")
+        self.show_history()
+
+    def append(self, text, tag=None):
+        buf = self.transcript
+        if tag:
+            buf.insert_with_tags_by_name(buf.get_end_iter(), text, tag)
+        else:
+            buf.insert(buf.get_end_iter(), text)
+
+    def show_history(self, pending=None):
+        self.transcript.set_text("")
+        if not self.history and not pending:
+            self.append(self.T("How can I help?", "Nasıl yardımcı olabilirim?") + "\n\n", "title")
+            if self.signed_in():
+                self.append(self.T("Write below or choose Ask ChatGPT from a context menu. This chat ends when you close the panel.",
+                                    "Aşağıya yaz veya sağ tık menüsünden Ask ChatGPT’yi seç. Paneli kapatınca sohbet silinir."))
+            else:
+                self.append(self.T("Sign in with OpenAI in your browser, then chat here. Eligible requests use your ChatGPT plan or credits.",
+                                    "Tarayıcıda OpenAI hesabınla giriş yap, sonra burada sohbet et. Uygun istekler ChatGPT planını veya kredilerini kullanır."))
+            return
+        for message in self.history:
+            self.append((self.T("You", "Sen") if message["role"] == "user" else "ChatGPT") + "\n", "author")
+            self.append(message["content"] + "\n\n")
+        if pending:
+            self.append(self.T("You\n", "Sen\n"), "author")
+            self.append(pending + "\n\n")
+            self.append("ChatGPT\n", "author")
+        self.log.scroll_mark_onscreen(self.end)
+
+    def browse(self, uri):
+        try:
+            return Gtk.show_uri_on_window(self.window, uri, Gdk.CURRENT_TIME)
+        except GLib.Error:
+            self.error("browser")
+            return False
+
+    def authorize(self, url):
+        done = threading.Event()
+        result = []
+        def open_browser():
+            result.append(not self.cancel.is_set() and self.browse(url))
+            done.set()
+        GLib.idle_add(open_browser)
+        return done.wait(15) and result[0]
+
+    def sign_in(self, *_, add=False):
+        def connect():
+            store = self.store
+            record = login.login(store.host_id, None if add else store.accounts.get(store.active), self.authorize, self.cancel)
+            if self.cancel.is_set():
+                raise RuntimeError("cancelled")
+            return store.save_login(record)
+        if not self.busy and self.store and (add or not self.signed_in()):
+            self.work("login", connect)
+
+    def send_prompt(self, *_):
+        if not self.send.get_sensitive() or self.busy or not self.signed_in():
+            return
         buf = self.preview.get_buffer()
         body = buf.get_text(*buf.get_bounds(), False)
-        text = body if self.action.get_active_id() == "ask" else self.action.get_active_text() + ":\n\n" + body
-        cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-        cb.set_text(text, -1)
-        self.status.set_text(self.T("Copied. Paste in the official ChatGPT tab.", "Kopyalandı. Resmî ChatGPT sekmesine yapıştır."))
+        if not body.strip():
+            return
+        if self.action.get_active_id() != "ask":
+            body = self.action.get_active_text() + ":\n\n" + body
+        context = self.history.copy()
+        while context and sum(len(m["content"].encode()) for m in context) + len(body.encode()) > 512 * 1024:
+            del context[:2]
+        context.append({"role": "user", "content": body})
+        self.show_history(body)
 
-    def open_login(self, *_):
-        try:
-            Gtk.show_uri_on_window(self.window, LOGIN, Gdk.CURRENT_TIME)
-            self.status.set_text(self.T("Continue in your browser.", "Tarayıcında devam et."))
-        except GLib.Error:
-            self.status.set_text(self.T("Open this address in your browser: ", "Bu adresi tarayıcında aç: ") + LOGIN)
+        def request():
+            token = self.store.token()
+            def emit(text):
+                GLib.idle_add(self.delta, text)
+            answer = inference.stream(token, self.store.host_id, context, emit, self.cancel)
+            return (context + [{"role": "assistant", "content": answer}])[-16:]
+        self.work("send", request)
+
+    def delta(self, text):
+        if self.busy == "send" and not self.cancel.is_set():
+            adj = self.feed.get_vadjustment()
+            follow = adj.get_value() + adj.get_page_size() >= adj.get_upper() - 45
+            self.append(text)
+            if follow:
+                self.log.scroll_mark_onscreen(self.end)
+
+    def work(self, job, operation):
+        if self.busy:
+            return
+        self.cancel = threading.Event()
+        self.original_client = self.store.active
+        self.busy = job
+        self.sync_account()
+        self.status.set_text({"login": self.T("Continue in your browser…", "Tarayıcıda devam et…"),
+                              "logout": self.T("Signing out…", "Çıkış yapılıyor…"),
+                              "send": self.T("Waiting for ChatGPT…", "ChatGPT yanıtlıyor…")}[job])
+        self.hold()
+
+        def run():
+            try:
+                value = operation()
+            except RuntimeError as exc:
+                GLib.idle_add(self.finish, None, str(exc))
+            except Exception:
+                GLib.idle_add(self.finish, None, "response")
+            else:
+                GLib.idle_add(self.finish, value, None)
+        threading.Thread(target=run, daemon=True).start()
+
+    def cancel_job(self, *_):
+        self.cancel.set()
+        self.stop.set_sensitive(False)
+        self.status.set_text(self.T("Stopping…", "Durduruluyor…"))
+
+    def finish(self, value, error):
+        job, self.busy = self.busy, None
+        self.release()
+        if self.close_when_done:
+            self.window.destroy()
+            return
+        if error == "storage":
+            self.store = None
+        if not self.store or (self.original_client is not None and self.store.active != self.original_client):
+            self.clear_chat()
+        self.sync_account()
+        self.status.set_text("")
+        if error:
+            self.error(error)
+            if job == "send":
+                self.append(self.T("\n[Incomplete · excluded from context]", "\n[Tamamlanmadı · bağlama katılmadı]"))
+            return
+        if job == "send":
+            self.history = value
+            self.reset()
+            self.show_history()
+        elif job == "login":
+            self.show_history()
+            self.window.present()
+            if value:
+                self.welcome()
+        else:
+            self.clear_chat()
+            if not value:
+                self.status.set_text(self.T("Signed out locally. Disconnect this app in ChatGPT settings.",
+                                            "Yerel oturum kapandı. ChatGPT ayarlarından uygulamanın bağlantısını kes."))
+
+    def welcome(self):
+        dialog = Gtk.MessageDialog(transient_for=self.window, modal=True, buttons=Gtk.ButtonsType.OK,
+                                   text=self.T("ChatGPT is connected", "ChatGPT bağlandı"))
+        dialog.format_secondary_text(self.T(
+            "Eligible requests use your ChatGPT plan or credits. Manage usage in ChatGPT settings. Chats stay separate from your web history.",
+            "Uygun istekler ChatGPT planını veya kredilerini kullanır. Kullanımı ChatGPT ayarlarından yönetebilirsin. Bu sohbetler web geçmişinden ayrıdır."))
+        dialog.run()
+        dialog.destroy()
+
+    def error(self, code):
+        messages = {
+            "cancelled": ("Stopped.", "Durduruldu."),
+            "network": ("Check your connection.", "İnternet bağlantını kontrol et."),
+            "auth": ("Sign out and reconnect.", "Çıkış yapıp tekrar bağlan."),
+            "denied": ("Permission denied.", "İzin verilmedi."),
+            "scope": ("Plan usage unavailable for this account.", "Bu hesapta plan kullanımına izin verilmedi."),
+            "identity": ("Cannot verify this account.", "Hesap doğrulanamadı."),
+            "timeout": ("Sign-in timed out.", "Giriş süresi doldu."),
+            "storage": ("Check account file permissions.", "Hesap dosyası izinlerini kontrol et."),
+            "browser": ("Browser could not open.", "Tarayıcı açılamadı."),
+            "limit": ("Limit reached. Manage usage below.", "Sınıra ulaştın. Kullanımı yönet."),
+            "model": ("No compatible model available.", "Uygun model yok."),
+        }
+        self.status.set_text(self.T(*messages.get(code, ("Request failed.", "İstek tamamlanamadı."))))
+        if code == "limit":
+            self.manage.grab_focus()
 
 
 def parse_input():

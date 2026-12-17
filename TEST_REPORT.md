@@ -1,3 +1,34 @@
+# AstraOS 0.3 doğrulama raporu
+
+## ISO ve dağıtım
+
+3.640.524.800 baytlık amd64 kalıbın SHA-256 değeri `bece984118169f01b94f15188b6f74c44361cec33a4064ada9ab823495300812`. Doğrulanmış 0.1 girdisiyle üretilen yeni katmanda 169 normal dosya, dosya içerikleri ve izinler, sembolik bağlantılar, açılış menüleri, BIOS ve UEFI kayıtları sınandı. OpenSSL, Firefox ESR ve CA sertifika deposu taban dosya sisteminde mevcut. Buluttaki HTTP sunucusundan yerel olarak baştan sona okunan kalıbın özeti aynı. Aralık isteği de doğru baytları döndürdü. Haricî ağ üzerinden 3,4 GiB aktarım sınanmadı.
+
+## Ask ChatGPT
+
+İzole bulut ortamında çalıştırılan komutlar
+
+```sh
+/usr/bin/python3 -B -m unittest discover -s tests -p 'chat_*.py'
+bash tests/desktop-suite.sh
+```
+
+- 27 birim testi geçti. [Giriş](tests/chat_login.py) için dönüş adresi, yanlış state, imza, yayıncı, nonce, kapsam, hesap uyuşmazlığı ve iptal sınandı. [Hesap testleri](tests/chat_accounts.py) izinler, yenileme ve çıkışı kapsar. [Akış testleri](tests/chat_inference.py) model seçimi, eksik yanıt, durdurma, kota hatası ve boyut sınırlarını kapsar.
+- [Tümleşik GTK testi](tests/ask-session.py) geçici imzalama anahtarı, 127.0.0.1 üzerindeki gerçek dönüş dinleyicisi ve örnek HTTP yanıtları kullandı. İlk izin, oturum dosyasını yeniden okuma, iki mesajlık SSE akışı ve başka bir süreç hesabı değiştirince eski konuşmayı temizleme geçti. [Örnek yanıtların ekran görüntüsü](docs/screenshots/v03-offline-test.png) gerçek bir ChatGPT sohbeti değildir.
+- [Masaüstü testinde](tests/test-ask.py) Dosyalar, seçili CSV satırı, editör, not ve terminal aynı panele ulaştı. Onay öncesinde mesaj gitmedi. Pano korunurken onaydan sonra istek oluştu. Kesilen yanıt bağlam dışında kaldı. On soruluk testte en fazla sekiz çift aktarıldı. Yeni sohbet, hesap değiştirme ve çıkış sınandı.
+- Xvfb ve Xfwm4 ile 800×600, 1024×768 ve 1366×768 ekranlarda panel sınırları ve görev çubuğu denetlendi. Dosyalar ve Veri uygulaması testleri de geçti.
+- OpenAI'nin herkese açık [OIDC yapılandırmasındaki](https://auth.openai.com/.well-known/openid-configuration) yetkilendirme, anahtar, belirteç ve iptal adresleri doğrulandı. Gerçek hesap, erişim yetkisi, kota tüketimi, canlı yanıt ve uzak iptal denenmedi.
+
+## QEMU Live
+
+**BIOS, 2 sanal işlemci, 4 GiB RAM, Türkçe.** 1280×800 masaüstünde görev çubuğu Ask ChatGPT panelini açtı. Dosyalar → Örnekler → sales-q3.csv sağ tık menüsünde sorulan soru, dosya adı ve boyutu [aynı panele](docs/screenshots/v03-panel.png) geldi. Gönderme, oturum açılana kadar devre dışı kaldı.
+
+**UEFI, 4 sanal işlemci, 8 GiB RAM, İngilizce.** 1280×800 masaüstünde Ctrl + Alt + T terminali açtı. Ctrl + Super + Boşluk ile [İngilizce panel](docs/screenshots/v03-english.png) açıldı. Terminalde görünen ilk ölçüm panel açılmadan önce alındı. [Performans](docs/PERFORMANCE.md)
+
+**Canlı bağlantı sınırı.** Panelin giriş düğmesi Firefox ESR’yi `https://auth.openai.com/api/accounts/authorize` adresine yönlendirdi. Konuk tarayıcı sunucuya bağlanamadı. Firefox’un kendi sayfası da açılmadı. Yönlendirme doğrulandı, OpenAI giriş formu yüklenmedi. Kullanıcı bilgisi girilmedi. Tarayıcı kapatıldı ve [Durdur](docs/screenshots/v03-metrics.png) ile bekleyen giriş iptal edildi.
+
+İki QEMU makinesi aynı anda çalıştırılmadı. İkisi de ayrı boş sanal disklerle Live modda açıldı ve QEMU üzerinden sonlandırıldı. Bu sürümde kalıcı kurulum, gerçek hesapla yeniden açılış, VirtualBox, fiziksel donanım ve uzun süreli kararlılık sınanmadı. Önceki sürümlerin aşağıdaki sonuçları yalnızca belirtilen kalıplara aittir.
+
 # AstraOS 0.2 doğrulama raporu
 
 Kalıp 3.640.524.800 bayt. SHA-256 değeri `a7b93667bfcdee9f2b0a02ba1ac4c18efca9030c9edb05cd1ebfdaca39d4bd51`.

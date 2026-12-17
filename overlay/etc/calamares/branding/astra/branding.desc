@@ -8,8 +8,8 @@ windowPlacement: center
 strings:
   productName: AstraOS
   shortProductName: AstraOS
-  version: "0.2"
-  shortVersion: "0.2"
+  version: "0.3"
+  shortVersion: "0.3"
   versionedName: AstraOS
   shortVersionedName: AstraOS
   # Keep the EFI path consistent with Debian's signed GRUB packages.

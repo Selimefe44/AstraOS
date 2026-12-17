@@ -2,12 +2,16 @@
 from pathlib import Path
 import runpy
 import time
+import tempfile
 from unittest.mock import patch
 
 src = Path(__file__).resolve().parents[1] / "overlay/usr/local/bin/astra-ask"
 panel = runpy.run_path(str(src), run_name="astra_panel_qa")
 Gtk, Gdk, GLib = (panel[key] for key in ("Gtk", "Gdk", "GLib"))
-app = panel["Ask"]()
+scratch = tempfile.TemporaryDirectory()
+store = panel["accounts"].Store(scratch.name)
+with patch.object(panel["accounts"], "Store", return_value=store):
+    app = panel["Ask"]()
 app.register(None)
 assert not app.get_is_remote(), "use a disposable session bus"
 app.activate()
@@ -26,23 +30,19 @@ while True:
 assert not window.get_titlebar().get_title(), "GTK title would duplicate the custom masthead"
 assert 300 <= frame.width <= 410
 assert frame.y >= area.y and frame.y + frame.height <= area.y + area.height
-assert not app.copy.get_sensitive() and app.placeholder.get_visible()
+assert not app.send.get_sensitive() and app.placeholder.get_visible()
 
 clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
 clip.set_text("before", -1)
 buf = app.preview.get_buffer()
 buf.set_text("ğök")
-assert app.copy.get_sensitive() and not app.placeholder.get_visible()
+assert not app.send.get_sensitive() and not app.placeholder.get_visible()
 assert app.counter.get_text().startswith("3 ")
 assert clip.wait_for_text() == "before"
-app.copy.clicked()
-assert clip.wait_for_text() == "ğök"
-status = app.status.get_text()
-app.action.set_active_id("translate")
-assert app.status.get_text() != status
+assert app.signin.get_visible() and not app.usage.get_visible()
 app.reset()
-assert not app.copy.get_sensitive() and app.action.get_active_id() == "ask"
-assert clip.wait_for_text() == "ğök"
+assert not app.send.get_sensitive() and app.action.get_active_id() == "ask"
+assert clip.wait_for_text() == "before"
 assert app.placeholder.get_visible()
 
 footer = window.get_child().get_children()[-1]

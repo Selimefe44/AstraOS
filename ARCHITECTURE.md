@@ -1,4 +1,4 @@
-# AstraOS 0.2 mimarisi
+# AstraOS 0.3 mimarisi
 
 ## Taban ve donanım
 
@@ -16,7 +16,7 @@ Calamares, unpackfs ile iki katmanı sırasıyla kurar. Hedef yapılandırma Lig
 
 LightDM → astra-session → xfce4-session zinciri Xfwm4, xfsettingsd, xfdesktop ve astra-desktop bileşenlerini çalıştırır. Astra paneli X11 EWMH üzerinden görevleri ve çalışma alanlarını yönetir. Bildirimleri oturum D-Bus hattından alır. Kullanıcı tercihleri ~/.config/astra/desktop.json içinde saklanır. Performans modu GTK animasyonlarını azaltır ve masaüstü bileşimini kapatır. NetworkManager, BlueZ, pavucontrol ve Xfce güç yöneticisi aygıt kontrollerini sağlar.
 
-Thunar tek öğe seçimini dosya yolu olarak, Astra editörü, notlar ve VTE terminali seçili metni standart girdi üzerinden panele iletir. Önizleme tek bir Gtk.Application örneğinde çalışır. Firefox ESR resmî oturumu ve paylaşımı yönetir. Ayrıntılar için [güvenlik incelemesi](docs/SECURITY.md) ve [görsel kaynak incelemesi](docs/DESIGN.md) dosyalarına bakın.
+Thunar tek öğe seçimini dosya yolu olarak, Astra editörü, notlar ve VTE terminali seçili metni standart girdi üzerinden panele iletir. Önizleme tek bir Gtk.Application örneğinde çalışır. Firefox ESR yalnızca OAuth yetkilendirmesi ve kullanıcının açtığı hesap ayarları için kullanılır. Ayrıntılar için [güvenlik incelemesi](docs/SECURITY.md) ve [görsel kaynak incelemesi](docs/DESIGN.md) dosyalarına bakın.
 
 ### Dosya ve veri akışı
 
@@ -25,3 +25,16 @@ Astra Dosyalar (`astra-files`) yerel dizini GIO ile izler. Hızlı arama, klasö
 `astra-data` UTF-8 CSV dosyalarını Python csv modülüyle okur. Grafikler GTK DrawingArea ve Cairo ile yerel olarak çizilir. Sayısal sütunlar seçilen kategoriye göre toplanır. Üst sınırlar 2 MiB, 5.000 satır, 40 sütun, 100.000 hücre ve grafikte 60 gruptur. Hesap tablosu formülleri çalıştırılmaz.
 
 Üç farklı ekran oranı için statik birer JPEG bulunur. Oturum başında xrandr çıktısı uygun resmi seçer. Var olan kullanıcı duvar kâğıdı tercihi korunur. Xfwm4 bileşim gerektirmez. Açık pencereleri gösteren alan sabit düğmelerin ölçüsüne göre daralır.
+
+
+### Ask ChatGPT
+
+`astra-ask` tek örnekli GTK 3 uygulamasıdır. D-Bus ile gelen seçimler düzenlenebilir önizlemeye girer. GTK ana iş parçacığı yalnızca arayüzü yönetir. Giriş, çıkış ve gönderim sırayla bir arka plan iş parçacığında yürür. Yanıt parçaları GLib olay döngüsüne aktarılır ve salt metin olarak gösterilir.
+
+`usr/local/share/astra/chat` altındaki üç modül iş bölümünü sağlar.
+
+- `login.py` varsayılan tarayıcıda OpenAI yetkilendirmesi başlatır. 127.0.0.1 üzerindeki geçici dinleyici dönüşü alır. PKCE S256, state, nonce, yayıncı, hedef, hesap ve OpenSSL ile RS256 imza doğrulaması kullanılır.
+- `accounts.py` her kayıt için verilen istemci kimliğini ve yerel oturumu saklar. Yenilemeleri dizin kilidiyle sıraya alır. Hesap değiştirme ve çıkış konuşmayı temizler.
+- `inference.py` her gönderimde seçili hesaba uygun model listesini sorgular. Görünür ilk modeli seçer. OpenAI Responses API üzerinden `stream=true`, `store=false` ile gelen SSE akışını işler. Başarısız gönderimleri otomatik tekrarlamaz. Modelin metni çalıştırılmaz.
+
+Uygulama bağlamı bellekte en fazla sekiz soru ve yanıttan oluşur. Tek taslak 64 KiB, gönderilen metin toplamı 512 KiB ile sınırlıdır. Gerekirse en eski soru ve yanıtlar birlikte atılır. Konuşma dosyası, arka planda görev yürüten ajan veya ekran erişimi yoktur.

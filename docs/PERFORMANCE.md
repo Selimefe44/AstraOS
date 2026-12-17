@@ -1,3 +1,14 @@
+# AstraOS 0.3 performans ölçümü
+
+4 vCPU ve 8 GiB RAM tanımlı QEMU TCG makinesinde UEFI ile İngilizce Live oturumu açıldı. 1280 × 800 çözünürlükte `astra-qa --seconds 10` iki kez çalıştırıldı. Değerler tüm konuk sistemin ortancalarıdır.
+
+| Durum | RAM | CPU |
+| --- | --- | --- |
+| Terminal açık | 700,0 MiB | %0,375 |
+| Terminal ve Ask ChatGPT açık, tarayıcı kapatılıp giriş durdurulduktan sonra | 767,5 MiB | %0,5 |
+
+[İki ölçüm](screenshots/v03-metrics.png) sırasında 1 GiB hedefinin altında kalındı. Örnekler arasında Firefox da başlatılıp kapatıldığı için fark tek başına panelin bellek maliyeti olarak yorumlanamaz. Canlı mesajlaşma sırasında ölçüm yapılmadı.
+
 # AstraOS 0.2 performans ölçümü
 
 4 vCPU, 8 GiB, UEFI, QEMU TCG ve 1280 × 800 çözünürlükteki İngilizce Live masaüstünde yalnızca terminal açıkken `astra-qa --seconds 10` çalıştırıldı. Ortanca RAM kullanımı **694,7 MiB**, konuk içindeki ortanca CPU kullanımı **%0,375** idi. [Ekran görüntüsü](screenshots/v02-metrics.png)

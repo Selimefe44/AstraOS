@@ -1,5 +1,9 @@
 # AstraOS görsel referans incelemesi
 
+## 0.3 · Sağ panelde sohbet
+
+Videonun 25–29. saniyelerinde sağ sütun, açık belgenin yanında kalıyor. AstraOS 0.3 aynı alana hesap menüsü, kaydırılabilir mesaj geçmişi, düzenlenebilir seçim ve gönderme düğmesini yerleştirir. Sohbet doğrudan panelde ilerler. Kullanıcı onayı olmadan görev başlatan bir ajan bulunmaz. [Live görüntüsü](screenshots/v03-panel.png) · [Çevrimdışı test yanıtları](screenshots/v03-offline-test.png)
+
 ## 0.2 · Tam klipten uygulamaya
 
 [Claude Fable 5.2 builds an operating system from scratch](https://youtu.be/vVy0BRouX6E) videosunun kullanıcı tarafından sağlanan 1920 × 1080, 25 fps, yaklaşık 38 saniyelik kopyası incelendi. Yönetmen bazı bölümleri hızlandırmış. Geçiş süresi ve uygulama hızı bu görüntülerden ölçülmedi. Videodan piksel, logo veya medya dosyası dağıtıma eklenmedi.
