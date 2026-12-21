@@ -27,7 +27,7 @@ AstraOS, Debian 13 üzerinde çalışan hafif bir Linux masaüstüdür. Alt çub
 
 QEMU'da 2 çekirdek / 4 GiB BIOS ve 4 çekirdek / 8 GiB UEFI açılışları doğrulandı. [Performans ölçümü](docs/PERFORMANCE.md)
 
-**Live oturum geçicidir.** Oturum kapandığında kaydedilen değişiklikler kaybolur. Bu sürümün kalıcı kurulumu ve fiziksel cihaz uyumluluğu henüz doğrulanmadı. Denemek için boş bir sanal makine kullanın. Depo ISO yerine kaynakları ve doğrulama değerlerini içerir.
+**Live oturum geçicidir.** Oturum kapandığında kaydedilen değişiklikler kaybolur. 0.4’ün kalıcı BIOS kurulumu QEMU’da 20 GiB SATA VDI ile sınandı. Tam kapatma ve yeniden başlatma sonrası test dosyası korundu. VirtualBox konuk açılışı ve fiziksel cihaz uyumluluğu doğrulanmadı. [VirtualBox denemeleri ve öneriler](docs/VIRTUALBOX.md) Denemek için boş bir sanal makine kullanın. Depo ISO yerine kaynakları ve doğrulama değerlerini içerir.
 
 ## Bulutta deneme
 

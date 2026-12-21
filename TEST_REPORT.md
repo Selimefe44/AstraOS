@@ -29,7 +29,7 @@ python3 tests/check-image.py build/AstraOS-0.4.iso
 
 - Yerel HTTP üzerinden tek dosyanın tamamı okundu ve özeti yukarıdaki değerle eşleşti. Kısmi indirme isteğine HTTP 206 yanıtı alındı. Bulut dışından 3,4 GiB aktarım sınanmadı.
 - Sohbet testlerinin giriş adımı yerel geri dönüş adresinde geçici bir sunucu kullanır. Bu bağlantıyı engelleyen test ortamında giriş testleri çalışmadı. İzole bulutta yerel bağlantıya izin verildiğinde aynı 27 test geçti. Gerçek hesap açılmadı, gerçek kimlik doğrulaması, plan erişimi veya canlı yanıt sınanmadı.
-- 0.4 için VirtualBox, kalıcı kurulum, yeniden başlatma sonrası dosya kalıcılığı, fiziksel donanım ve uzun süreli yük testi yapılmadı. Live oturum kapatıldığında değişiklikler kaybolur.
+- [VirtualBox araçları ve VDI testleri](docs/VIRTUALBOX.md) sonraki doğrulamada eklendi. 0.4, QEMU içinde 20 GiB sanal SATA diske kuruldu. Tam kapatma ve yeniden başlatma sonrasında dosya özeti aynı kaldı. Oracle VirtualBox konuk açılışı, kalıcı UEFI kurulumu, fiziksel donanım ve uzun süreli yük testi doğrulanmadı. Live oturum kapatıldığında değişiklikler kaybolur.
 
 ---
 
