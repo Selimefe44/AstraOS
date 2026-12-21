@@ -84,6 +84,9 @@ class DesktopWindows:
         items = self.property(win, name)
         return items[0] if items else fallback
 
+    def pending(self):
+        return bool(self.x.XPending(self.d))
+
     def changed_windows(self):
         event = Event()
         while self.x.XPending(self.d):

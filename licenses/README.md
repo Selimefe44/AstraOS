@@ -1,4 +1,4 @@
-# AstraOS 0.1 bileşen lisansları
+# AstraOS bileşen lisansları
 
 AstraOS’un kendi programları, simgesi, çizimleri ve belgeleri proje kökündeki MIT lisansını kullanır. Debian’dan alınan kaynaklar, paketler, ikili dosyalar ve uyarlanan yapılandırmalar kendi lisanslarına tabidir. Kaynak çalışmasını gösteren Fable görsellerinin bağlantıları tasarım belgesinde bulunur.
 

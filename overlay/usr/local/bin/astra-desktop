@@ -4,6 +4,7 @@ import json
 import locale
 import os
 from datetime import datetime
+from math import sqrt
 from pathlib import Path
 import shutil
 import subprocess
@@ -18,21 +19,35 @@ from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, Pango
 
 LOCAL_PREFIX = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(LOCAL_PREFIX / 'share/astra/desktop'))
+try:
+    import cairo
+    gi.require_foreign('cairo')
+except ImportError:
+    cairo = None
+
 from ewmh import DesktopWindows
 from notices import Notices
 
 CONFIG = Path(GLib.get_user_config_dir()) / 'astra' / 'desktop.json'
 ASK_ICON = str(LOCAL_PREFIX / 'share/astra/chatgpt.png')
-ASTRA_ICON = str(LOCAL_PREFIX.parent / 'share/pixmaps/astra-symbol.svg')
+UI = LOCAL_PREFIX / 'share/astra/ui'
+
+
+def app_icon(key, fallback):
+    path = UI / (key + '.png')
+    return str(path) if path.is_file() else fallback
+
+
+ASTRA_ICON = app_icon('astra', str(LOCAL_PREFIX.parent / 'share/pixmaps/astra-symbol.svg'))
 
 # Pinned applications come first in search, followed by installed desktop entries.
 APPS = [
-    ('Files', 'Dosyalar', 'system-file-manager-symbolic', ['astra-files']),
-    ('Data', 'Veri', 'view-list-symbolic', ['astra-data']),
-    ('Editor', 'Düzenleyici', 'accessories-text-editor-symbolic', ['astra-editor']),
-    ('Notes', 'Notlar', 'document-new-symbolic', ['astra-notes']),
-    ('Terminal', 'Terminal', 'utilities-terminal-symbolic', ['astra-terminal']),
-    ('Web browser', 'Web tarayıcısı', 'web-browser-symbolic', ['firefox-esr']),
+    ('Files', 'Dosyalar', app_icon('files', 'system-file-manager-symbolic'), ['astra-files']),
+    ('Data', 'Veri', app_icon('data', 'view-list-symbolic'), ['astra-data']),
+    ('Editor', 'Düzenleyici', app_icon('editor', 'accessories-text-editor-symbolic'), ['astra-editor']),
+    ('Notes', 'Notlar', app_icon('notes', 'document-new-symbolic'), ['astra-notes']),
+    ('Terminal', 'Terminal', app_icon('terminal', 'utilities-terminal-symbolic'), ['astra-terminal']),
+    ('Web browser', 'Web tarayıcısı', 'web-browser', ['firefox-esr']),
 ]
 
 
@@ -67,19 +82,27 @@ def style(widget, css_class):
     return widget
 
 
-def action(parent, label, name, callback, *, visible=True):
+def action(parent, label, name, callback, *, visible=True, size=18, tile=False):
     button = Gtk.Button()
     button.set_relief(Gtk.ReliefStyle.NONE)
-    row = Gtk.Box(spacing=7)
+    row = Gtk.Box(spacing=6)
+    if tile:
+        style(button, 'tile')
+        row.set_orientation(Gtk.Orientation.VERTICAL)
+        row.set_halign(Gtk.Align.CENTER)
     if name:
-        row.pack_start(icon(name), False, False, 0)
+        row.pack_start(icon(name, size), False, False, 0)
     if visible:
-        row.pack_start(Gtk.Label(label=label), False, False, 0)
+        title = Gtk.Label(label=label, xalign=0.5 if tile else 0)
+        title.set_ellipsize(Pango.EllipsizeMode.END)
+        title.set_max_width_chars(16 if tile else 32)
+        row.pack_start(title, True, True, 0)
     button.add(row)
     button.set_tooltip_text(label)
     button.get_accessible().set_name(label)
     button.connect('clicked', lambda *_: callback(button))
-    parent.pack_start(button, False, False, 0)
+    if parent is not None:
+        parent.pack_start(button, False, False, 0)
     return button
 
 
@@ -92,6 +115,7 @@ class Shelf:
     def __init__(self):
         self.prefs = settings()
         self.x = DesktopWindows()
+        self.refresh_queued = False
         self.state = None
         self.popup = None
         self.popup_kind = None
@@ -115,6 +139,9 @@ class Shelf:
         self.place()
         self.screen.connect('monitors-changed', lambda *_: self.place())
         GLib.io_add_watch(self.x.fd, GLib.IO_IN, self.x_event)
+        # Xlib can buffer events during other calls too (e.g. a focus
+        # request). Check for a missed wakeup without polling all windows.
+        GLib.timeout_add(400, self.check_queue)
         self.refresh_windows()
         self.update_clock()
         GLib.timeout_add_seconds(10, self.update_clock)
@@ -137,19 +164,19 @@ class Shelf:
     def build(self):
         if self.win.get_child():
             self.win.remove(self.win.get_child())
-        self.row = Gtk.Box(spacing=2)
-        self.row.set_border_width(2)
+        self.row = Gtk.Box(spacing=3)
+        self.row.set_border_width(6)
         self.win.add(self.row)
-        self.start = action(self.row, self.tr('Applications', 'Uygulamalar'), ASTRA_ICON, self.launcher, visible=False)
-        self.ask = style(action(self.row, 'Ask ChatGPT', ASK_ICON, lambda _: self.run(['astra-ask'])), 'ask')
-        self.shortcut = style(Gtk.Label(label=self.tr('Ctrl  Super  Space', 'Ctrl  Super  Boşluk')), 'astra-keys')
+        self.start = action(self.row, self.tr('Applications', 'Uygulamalar'), ASTRA_ICON, self.launcher, visible=False, size=32)
+        self.ask = style(action(self.row, 'Ask ChatGPT', ASK_ICON, lambda _: self.run(['astra-ask']), size=24), 'ask')
+        self.shortcut = style(Gtk.Label(label=self.tr('Ctrl + Super + Space', 'Ctrl + Super + Boşluk')), 'astra-keys')
         self.ask.get_child().pack_start(self.shortcut, False, False, 1)
-        self.ask.set_tooltip_text('Ask ChatGPT  ·  Ctrl + Super + Space')
+        self.ask.set_tooltip_text('Ask ChatGPT  ·  ' + self.shortcut.get_text())
         self.row.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 2)
         self.pins = []
-        for i in (3, 2, 0, 4, 1):
+        for i in (0, 3, 2, 4, 1):
             en, tr, name, cmd = APPS[i]
-            pin = action(self.row, self.tr(en, tr), name, lambda _, c=cmd: self.run(c))
+            pin = action(self.row, self.tr(en, tr), name, lambda _, c=cmd: self.run(c), visible=False, size=32)
             if i == 0:
                 self.files = pin
             self.pins.append(pin)
@@ -160,13 +187,16 @@ class Shelf:
             live = action(self.row, 'Live', None, self.live_info)
             style(live, 'live')
             live.set_tooltip_text(self.tr('Temporary files · Installation', 'Geçici dosyalar · Kurulum'))
-        self.work = action(self.row, self.tr('Workspaces', 'Çalışma alanları'),
+        group = style(Gtk.Box(spacing=1), 'system-group')
+        self.row.pack_start(group, False, False, 0)
+        self.work = action(group, self.tr('Workspaces', 'Çalışma alanları'),
                            'view-grid-symbolic', self.workspaces, visible=False)
-        self.controls = action(self.row, self.tr('System controls', 'Sistem denetimleri'),
+        self.controls = action(group, self.tr('System controls', 'Sistem denetimleri'),
                                'preferences-system-symbolic', self.controls_menu, visible=False)
-        self.bell = action(self.row, self.tr('Notifications', 'Bildirimler'), 'preferences-system-notifications-symbolic',
+        self.bell = action(group, self.tr('Notifications', 'Bildirimler'), 'preferences-system-notifications-symbolic',
                            self.notice_menu, visible=False)
-        self.clock = style(Gtk.Label(), 'astra-clock')
+        self.clock = style(Gtk.Label(xalign=1), 'astra-clock')
+        self.clock.set_justify(Gtk.Justification.RIGHT)
         self.row.pack_start(self.clock, False, False, 8)
         self.update_clock()
         self.win.show_all()
@@ -180,10 +210,9 @@ class Shelf:
         self.width = rect.width
         self.shortcut.set_visible(rect.width >= 1180)
         for pin in self.pins:
-            pin.get_child().get_children()[1].set_visible(rect.width >= 1000)
-            pin.set_visible(rect.width >= 740 or pin is self.files)
+            pin.set_visible(rect.width >= 750 or pin is self.files)
         self.update_clock()
-        self.height = max(38, self.row.get_preferred_height()[0] + 1)
+        self.height = max(52, self.row.get_preferred_height()[0] + 1)
         self.win.set_size_request(rect.width, self.height)
         self.win.resize(rect.width, self.height)
         self.win.move(rect.x, rect.y + rect.height - self.height)
@@ -198,32 +227,56 @@ class Shelf:
 
     def apply_style(self):
         dark = self.prefs['theme'] == 'dark'
-        surface, ink, muted, edge, tint, accent = (
-            ('#172938','#e5f3fa','#b8ccd6','#395064','#29465b','#f5b17a') if dark else
-            ('#f4f9fa','#193649','#465f70','#b9cdd5','#dcecf2','#914618'))
-        css = '''
-        #astra-shelf, window.astra-popover { background-color: SURFACE; color: INK; }
+        palette = (
+            ('#1c202b', '#f5f7ff', '#b8c2da', '#3a4256', '#30374a', '#8fbaff', '#262d3d') if dark else
+            ('#f7f9fe', '#172039', '#566079', '#d6dfef', '#e4edff', '#1263dc', '#ffffff'))
+        css = """
+        #astra-shelf, window.astra-popover {
+          background: linear-gradient(to bottom, PAPER, SURFACE); color: INK;
+          font: 13px Sans;
+        }
         #astra-shelf { border-top: 1px solid EDGE; }
-        #astra-shelf button, .astra-popover button { color: INK; background: transparent;
-          border: 0; box-shadow: none; border-radius: 5px; padding: 4px 7px; min-height: 21px; }
-        #astra-shelf button:hover, .astra-popover button:hover, #astra-shelf button.active {
-          background-color: TINT; }
-        #astra-shelf { font-size: 12px; }
-        #astra-shelf button { padding: 1px 6px; min-width: 16px; }
-        #astra-shelf button.ask { border: 1px solid EDGE; font-weight: bold; padding: 1px 9px; }
-        #astra-shelf button.live { color: ACCENT; font-weight: bold; border-bottom: 2px solid #cf793e; }
-        #astra-shelf button.active { border-bottom: 2px solid MUTED; }
-        #astra-shelf .astra-keys { font-size: 10px; font-weight: normal; color: MUTED; }
-        .astra-popover entry { background: TINT; color: INK; border: 1px solid EDGE; box-shadow: none; }
-        .astra-popover separator, #astra-shelf separator { background: EDGE; }
-        #astra-shelf button.unread { color: ACCENT; border-bottom: 2px solid ACCENT; }
-        .astra-heading { color: INK; font-size: 21px; font-family: Georgia, "DejaVu Serif", serif; }
-        .astra-clock, .astra-details { color: MUTED; }
+        #astra-shelf button, .astra-popover button {
+          color: INK; background: transparent; border: 0; box-shadow: none;
+          text-shadow: none; border-radius: 10px; min-width: 18px;
+          padding: 7px 10px; min-height: 21px;
+        }
+        #astra-shelf button { padding: 3px 5px; }
+        #astra-shelf button:hover, .astra-popover button:hover { background: TINT; }
+        #astra-shelf button:active, .astra-popover button:active { background: EDGE; }
+        #astra-shelf button.ask {
+          background: linear-gradient(to bottom right, #1767db, #454ac8); color: white;
+          padding: 2px 13px 2px 9px; border-radius: 22px; font-weight: bold;
+        }
+        #astra-shelf button.ask:hover { background: #174eaf; }
+        #astra-shelf .astra-keys { font-size: 11px; font-weight: normal; color: #f1f5ff; }
+        #astra-shelf button.live { color: ACCENT; font-weight: bold; padding: 2px 9px; }
+        #astra-shelf button.active { background: TINT; color: ACCENT; font-weight: bold; }
+        #astra-shelf .system-group { background: PAPER; border: 1px solid EDGE; border-radius: 18px; padding: 1px 4px; }
+        #astra-shelf .system-group button { padding: 3px 7px; border-radius: 16px; }
+        #astra-shelf button.unread { background: TINT; color: ACCENT; }
+        #astra-shelf separator { background: EDGE; margin: 7px 4px; }
+        .astra-clock { font-size: 12px; font-weight: bold; }
         .astra-popover { border: 1px solid EDGE; }
-        '''
-        for k, v in [('SURFACE', surface), ('INK', ink), ('MUTED', muted), ('EDGE', edge),
-                     ('TINT', tint), ('ACCENT', accent)]:
+        .astra-popover entry {
+          background: PAPER; color: INK; border: 1px solid EDGE; border-radius: 16px;
+          padding: 5px 10px; box-shadow: none; min-height: 24px;
+        }
+        .astra-popover entry:focus { border-color: ACCENT; }
+        .astra-popover separator { background: EDGE; }
+        .astra-popover button.tile {
+          padding: 8px 3px; border-radius: 13px; font-size: 12px;
+          background: PAPER; border: 1px solid EDGE;
+        }
+        .astra-popover button.tile:hover { background: TINT; border-color: ACCENT; }
+        .astra-popover button.tile image { color: ACCENT; }
+        .astra-popover .astra-heading { color: INK; font: bold 20px Sans; }
+        .astra-popover .astra-details { color: MUTED; font-size: 12px; }
+        """
+        for k, v in zip(('SURFACE', 'INK', 'MUTED', 'EDGE', 'TINT', 'ACCENT', 'PAPER'), palette):
             css = css.replace(k, v)
+        if cairo:
+            css += 'window.astra-popover { border-radius: 18px; }'
         self.css.load_from_data(css.encode())
         gtk = Gtk.Settings.get_default()
         gtk.set_property('gtk-enable-animations', not self.prefs['performance'])
@@ -233,8 +286,8 @@ class Shelf:
         now = datetime.now()
         months = self.tr('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
                          'Oca Şub Mar Nis May Haz Tem Ağu Eyl Eki Kas Ara').split()
-        date = f'{now.day} {months[now.month-1]}   ' if getattr(self, 'width', 0) >= 930 else ''
-        self.clock.set_text(date + now.strftime('%H:%M'))
+        date = f'\n{now.day} {months[now.month-1]}' if getattr(self, 'width', 0) >= 930 else ''
+        self.clock.set_text(now.strftime('%H:%M') + date)
         self.clock.set_tooltip_text(now.strftime('%Y-%m-%d'))
         return True
 
@@ -243,8 +296,23 @@ class Shelf:
         self.refresh_windows()
         return True
 
+    def check_queue(self):
+        if not self.refresh_queued and self.x.pending():
+            self.x_event()
+        return GLib.SOURCE_CONTINUE
+
+    def flush_queued(self):
+        self.refresh_queued = False
+        self.x_event()
+        return GLib.SOURCE_REMOVE
+
     def refresh_windows(self):
         new = self.x.snapshot()
+        # Synchronous property reads may have moved more events from the
+        # socket into Xlib's queue. GLib cannot see those on the fd anymore.
+        if not self.refresh_queued and self.x.pending():
+            self.refresh_queued = True
+            GLib.idle_add(self.flush_queued)
         if self.state == new:
             return
         self.state = new
@@ -296,7 +364,7 @@ class Shelf:
         popup.connect('focus-out-event', self.leave_popup)
         popup.connect('size-allocate', self.place_popup, anchor)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
-        box.set_border_width(12)
+        box.set_border_width(15)
         box.set_size_request(width, -1)
         box.pack_start(heading(title), False, False, 3)
         self.popup.add(box)
@@ -314,6 +382,15 @@ class Shelf:
         return False
 
     def place_popup(self, window, rect, anchor):
+        if cairo and window.get_window() and rect.width > 36 and rect.height > 36:
+            # X Shape cuts out the corners even when the X11 compositor is off.
+            radius = 18
+            mask = cairo.Region(cairo.RectangleInt(0, radius, rect.width, rect.height - 2 * radius))
+            for y in range(radius):
+                inset = round(radius - sqrt(radius * radius - (radius - y - .5) ** 2))
+                for row in (y, rect.height - y - 1):
+                    mask.union(cairo.RectangleInt(inset, row, rect.width - 2 * inset, 1))
+            window.get_window().shape_combine_region(mask, 0, 0)
         origin_x, origin_y = self.win.get_position()
         point = anchor.translate_coordinates(self.win, 0, 0)
         if point is None:
@@ -375,14 +452,29 @@ class Shelf:
         except GLib.Error as err:
             self.error(err)
 
+    @staticmethod
+    def tiles(box, columns, rows):
+        grid = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True, row_homogeneous=True)
+        grid.set_orientation(Gtk.Orientation.HORIZONTAL)
+        # Gtk.Grid.add() appends a single row; route each item to its own cell.
+        box.pack_start(grid, False, False, 2)
+        for i, (title, name, callback, size) in enumerate(rows):
+            button = action(None, title, name, callback, size=size, tile=True)
+            grid.attach(button, i % columns, i // columns, 1, 1)
+        return grid
+
     def launcher(self, anchor):
-        box = self.open(anchor, 'AstraOS', 'launcher', 320)
+        box = self.open(anchor, 'AstraOS', 'launcher', 352)
         search = Gtk.SearchEntry()
         search.set_placeholder_text(self.tr('Search applications', 'Uygulama ara'))
         box.pack_start(search, False, False, 0)
+        favorites = self.tiles(box, 3, [
+            (self.tr(en, tr), name, lambda _, c=cmd: self.run(c), 34)
+            for en, tr, name, cmd in APPS])
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroller.set_size_request(-1, min(350, max(150, self.screen.get_height() - 220)))
+        list_height = min(265, max(95, self.screen.get_height() - 400))
+        scroller.set_size_request(-1, list_height)
         box.pack_start(scroller, True, True, 0)
         entries = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         scroller.add(entries)
@@ -406,11 +498,22 @@ class Shelf:
             button = action(entries, title[:46], names[0] if names else 'application-x-executable-symbolic',
                             lambda _, a=app: self.app_launch(a))
             buttons.append((title, button))
+        empty = style(Gtk.Label(label=self.tr('No applications found', 'Uygulama bulunamadı')), 'astra-details')
+        entries.pack_start(empty, False, False, 12)
         def filter_items(*_):
-            query = search.get_text().casefold()
-            for name, button in buttons:
-                button.set_visible(query in name.casefold())
+            query = search.get_text().strip().casefold()
+            # Keep the search field still as results replace the pinned grid.
+            if favorites.get_visible() == bool(query):
+                extra = favorites.get_preferred_height()[1] + box.get_spacing() + 4 if query else 0
+                scroller.set_size_request(-1, list_height + extra)
+                favorites.set_visible(not query)
+            for i, (name, button) in enumerate(buttons):
+                button.set_visible((bool(query) or i >= len(APPS)) and query in name.casefold())
+            empty.set_visible(not any(b.get_visible() for _, b in buttons))
         def launch_first(*_):
+            filter_items()
+            if not search.get_text().strip():
+                return
             for _, button in buttons:
                 if button.get_visible():
                     button.clicked()
@@ -418,10 +521,11 @@ class Shelf:
         search.connect('search-changed', filter_items)
         search.connect('activate', launch_first)
         self.present()
+        filter_items()
         search.grab_focus()
 
     def controls_menu(self, anchor):
-        box = self.open(anchor, self.tr('System controls', 'Sistem denetimleri'), 'controls')
+        box = self.open(anchor, self.tr('System controls', 'Sistem denetimleri'), 'controls', 320)
         controls = [
             (self.tr('Wi-Fi and networks', 'Wi-Fi ve ağlar'), 'network-wireless-symbolic',
              ['xfce4-terminal', '-x', 'nmtui-connect']),
@@ -430,8 +534,8 @@ class Shelf:
             (self.tr('Sound', 'Ses'), 'audio-volume-high-symbolic', ['pavucontrol']),
             (self.tr('Power management', 'Güç yönetimi'), 'battery-symbolic', ['xfce4-power-manager-settings']),
         ]
-        for label, name, cmd in controls:
-            action(box, label, name, lambda _, c=cmd: self.run(c))
+        self.tiles(box, 2, [(label, name, lambda _, c=cmd: self.run(c), 22)
+                            for label, name, cmd in controls])
         action(box, self.tr('Desktop settings', 'Masaüstü ayarları'), 'preferences-desktop-symbolic',
                lambda _: self.preferences(anchor))
         action(box, self.tr('All settings', 'Tüm ayarlar'), 'preferences-system-symbolic',

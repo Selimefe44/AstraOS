@@ -8,29 +8,28 @@ import sys
 import stat
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'share/astra/context'))
-from common import Gtk, GLib, Gio, ask, error, tr
+from common import Gtk, GLib, Gio, ask, error, tr, style_window
 from gi.repository import Gdk, Pango
 
-CSS = b"""
-.files { font-size: 12px; background-color: @theme_base_color; }
-.places { background-color: mix(@theme_base_color, #679aac, 0.105);
-          border-right: 1px solid alpha(@theme_fg_color,0.12); padding: 6px; }
-.files button { padding: 3px 7px; min-height: 20px; border-radius: 5px; }
-.files button.here { background: alpha(#679aac,0.22); font-weight: bold; }
-.files entry { min-height: 28px; border-radius: 5px; }
-.files treeview { color: mix(@theme_text_color, #4387ac, .26);
-                  background-color: mix(@theme_base_color, #679aac, .045); -GtkTreeView-vertical-separator: 7; }
-.files treeview header button { font-size: 11px; color: alpha(@theme_fg_color,0.72);
-    background: alpha(#679aac,0.06); box-shadow: none; border: none;
-    border-bottom: 1px solid alpha(@theme_fg_color,0.12); border-radius: 0; }
-.files treeview:selected { color: @theme_text_color; background: alpha(#679aac,.28); }
-.files treeview:hover:not(:selected) { background: alpha(#679aac,.11); }
-.foot { border-top: 1px solid alpha(@theme_fg_color,0.1); padding: 6px 10px;
-        color: alpha(@theme_text_color,.77); font-size: 11px; }
-.commands { padding: 5px; border-radius: 7px; }
-.commands menuitem { padding: 6px 10px; border-radius: 4px; }
-.commands .ask { font-weight: bold; background: alpha(#679aac,0.16); }
-.commands .ask:hover { background: @theme_selected_bg_color; }
+CSS = """
+.files .places { background-image: linear-gradient(155deg, SIDEBAR, SURFACE);
+    border-right: 1px solid EDGE; padding: 12px 9px; }
+.files .places button { background: transparent; padding: 5px 10px; min-height: 23px; }
+.files .places button image { color: ACCENT; }
+.files .places button:hover { background: HOVER; }
+.files .places button.here { background: SELECTED; font-weight: bold; }
+.files .nav-heading { color: MUTED; font-size: 11px; font-weight: bold; padding: 4px 10px 5px; }
+.files .folder-name { font-size: 17px; font-weight: bold; }
+.files .foot { border-top: 1px solid EDGE; padding: 8px 14px;
+               color: MUTED; font-size: 12px; background: SURFACE; }
+.files .file-table { padding: 0 9px; }
+.commands { padding: 6px; border-radius: 11px; }
+.commands menuitem { padding: 7px 10px; border-radius: 7px; }
+.commands .ask { font-weight: bold; color: ACCENT; background: SELECTED; }
+.commands .ask:hover { color: white; background: #1263dc; }
+.files .question { border-radius: 15px; background: SURFACE; color: INK; }
+.files .question image { color: ACCENT; }
+.files .question .caption { font-size: 11px; color: MUTED; }
 """
 
 
@@ -40,7 +39,7 @@ def display(name):
 
 def button(box, image, label, func, text=False, end=False):
     b = Gtk.Button(relief=Gtk.ReliefStyle.NONE)
-    row = Gtk.Box(spacing=7)
+    row = Gtk.Box(spacing=9)
     row.pack_start(Gtk.Image.new_from_icon_name(image + '-symbolic', Gtk.IconSize.MENU), False, False, 0)
     if text:
         row.pack_start(Gtk.Label(label=label), False, False, 0)
@@ -58,17 +57,17 @@ class Files(Gtk.Window):
         self.set_icon_name('system-file-manager')
         monitor = self.get_display().get_primary_monitor() or self.get_display().get_monitor(0)
         area = monitor.get_workarea()
-        self.set_default_size(min(652, area.width - 50), min(405, area.height - 68))
+        self.set_default_size(min(678, area.width - 50), min(430, area.height - 70))
         self.move(area.x + 18, area.y + 20)
-        css = Gtk.CssProvider()
-        css.load_from_data(CSS)
-        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        self.get_style_context().add_class('files')
+        style_window(self, 'files', CSS)
         frame = Gtk.Box()
         self.add(frame)
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         side.get_style_context().add_class('places')
         frame.pack_start(side, False, False, 0)
+        caption = Gtk.Label(label=tr('Locations', 'Konumlar'), xalign=0)
+        caption.get_style_context().add_class('nav-heading')
+        side.pack_start(caption, False, False, 0)
         self.places = {}
         home = Path.home()
         self.folder = home
@@ -90,12 +89,15 @@ class Files(Gtk.Window):
         button(side, 'folder-open', 'Thunar', lambda: self.launch('thunar', self.folder), True, True)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         frame.pack_start(page, True, True, 0)
-        top = Gtk.Box(spacing=3, border_width=5)
+        top = Gtk.Box(spacing=8, border_width=11)
         page.pack_start(top, False, False, 0)
         self.up = button(top, 'go-up', tr('Parent folder', 'Üst klasör'),
                          lambda: self.navigate(self.folder.parent))
-        self.query = Gtk.SearchEntry(placeholder_text=tr('Search files', 'Dosyalarda ara'))
-        top.pack_start(self.query, True, True, 0)
+        self.folder_name = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE)
+        self.folder_name.get_style_context().add_class('folder-name')
+        top.pack_start(self.folder_name, True, True, 0)
+        self.query = Gtk.SearchEntry(placeholder_text=tr('Search files', 'Dosyalarda ara'), width_chars=20)
+        top.pack_start(self.query, False, False, 0)
         button(top, 'view-refresh', tr('Refresh', 'Yenile'), self.refresh)
         self.store = Gtk.ListStore(str, str, str, str, object)
         self.model = self.store.filter_new()
@@ -104,17 +106,20 @@ class Files(Gtk.Window):
         for n, title in enumerate([tr('Name', 'Ad'), tr('Size', 'Boyut'), tr('Modified', 'Değiştirilme')], 1):
             col = Gtk.TreeViewColumn(title)
             if n == 1:
-                icon = Gtk.CellRendererPixbuf(xpad=5)
+                icon = Gtk.CellRendererPixbuf(xpad=8, stock_size=Gtk.IconSize.LARGE_TOOLBAR)
                 col.pack_start(icon, False)
                 col.add_attribute(icon, 'icon-name', 0)
                 col.set_expand(True)
             cell = Gtk.CellRendererText(xpad=5, ellipsize=Pango.EllipsizeMode.MIDDLE)
+            if n != 1:
+                cell.set_property('scale', .93)
             col.pack_start(cell, True)
             col.add_attribute(cell, 'text', n)
             col.set_min_width([0, 105, 80, 124][n])
             self.table.append_column(col)
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.get_style_context().add_class('file-table')
         scroll.add(self.table)
         page.pack_start(scroll, True, True, 0)
         self.status = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE)
@@ -146,6 +151,9 @@ class Files(Gtk.Window):
             return
         self.unwatch()
         self.folder = path
+        self.folder_name.set_text(display(path.name or '/') if path not in self.places
+                                  else self.places[path].get_accessible().get_name())
+        self.folder_name.set_tooltip_text(display(path))
         self.query.set_text('')
         self.up.set_sensitive(path != path.parent)
         for item, widget in self.places.items():
@@ -228,9 +236,10 @@ class Files(Gtk.Window):
 
     def compose(self, target):
         popup = self.question = Gtk.Popover.new(self.table)
+        popup.get_style_context().add_class('question')
         popup.set_position(Gtk.PositionType.BOTTOM)
         popup.set_pointing_to(self.anchor)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7, border_width=10)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, border_width=14)
         popup.add(box)
         header = Gtk.Box(spacing=7)
         header.add(Gtk.Image.new_from_icon_name('astra-ask', Gtk.IconSize.MENU))
@@ -247,7 +256,7 @@ class Files(Gtk.Window):
                                     tr('Preview in panel', 'Panelde önizle'))
         box.add(entry)
         hint = Gtk.Label(label=tr('Enter to preview · Nothing sent', 'Enter ile önizle · Henüz gönderilmedi'))
-        hint.get_style_context().add_class('dim-label')
+        hint.get_style_context().add_class('caption')
         box.add(hint)
 
         def submit(*_):

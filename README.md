@@ -1,13 +1,21 @@
 # AstraOS
 An OS made by me and GPT 6.3 Astra
 
-## AstraOS 0.3 • amd64
+## AstraOS 0.4 • amd64
 
-AstraOS, Debian 13 üzerinde çalışan hafif bir Linux masaüstüdür. Alt çubuktan Dosyalar, Editör, Terminal, Notlar ve Veri'ye erişebilirsiniz. Ask ChatGPT sağdaki panelde mesaj göndermenizi ve yanıtları okumanızı sağlar. İlk giriş tarayıcıda yapılır. Bu özellik deneysel. QEMU'da tarayıcı OpenAI sunucusuna bağlanamadı. Gerçek hesapla sohbet henüz doğrulanmadı.
+AstraOS, Debian 13 üzerinde çalışan hafif bir Linux masaüstüdür. Alt çubuktaki renkli simgelerle Dosyalar, Notlar, Düzenleyici, Terminal ve Veri uygulamalarını açabilirsiniz. Sol alttaki Astra simgesi arama ve uygulama menüsünü açar. Ask ChatGPT sağdaki panelde mesaj göndermenizi ve yanıtları okumanızı sağlar. İlk giriş tarayıcıda yapılır. Bu özellik deneysel. Gerçek hesapla sohbet henüz doğrulanmadı.
 
-![AstraOS 0.3 • Ask ChatGPT paneli](docs/screenshots/v03-panel.png)
+![AstraOS 0.4 • Ask ChatGPT paneli](docs/screenshots/v04-panel.png)
 
-[Tasarım ve video karşılaştırması](docs/DESIGN.md) · [Testler](TEST_REPORT.md) · [ISO doğrulama değeri](build/AstraOS-0.3.iso.sha256)
+[Tasarım ve video karşılaştırması](docs/DESIGN.md) · [Testler](TEST_REPORT.md) · [ISO doğrulama değeri](build/AstraOS-0.4.iso.sha256)
+
+### 0.4 ile gelenler
+
+- Ask ChatGPT’nin başlangıç ekranındaki **Açıkla**, **Özetle** ve **Çevir** işlemleri taslağı korur. Gönderim için onay gerekir.
+- Pencereyi sol üstteki kırmızı düğmeyle kapatabilir, sarıyla küçültebilir ve desteklenen pencereleri yeşille büyütebilirsiniz. Sohbeti kaybetmeden kenara almak için sarı düğmeyi kullanın.
+- Dosyalar’da sol kenar çubuğu etkin klasörü gösterir. Veri’de her satış sütununun üzerinde tam sayı görünür.
+
+[Koyu tema](docs/screenshots/v04-dark.png) · [Örnek mesajlar](docs/screenshots/v04-chat-test.png) · [Uygulamalar](docs/screenshots/v04-launcher.png)
 
 ### İki dönemi karşılaştırın
 
@@ -15,7 +23,7 @@ AstraOS, Debian 13 üzerinde çalışan hafif bir Linux masaüstüdür. Alt çub
 2. `sales-q2.csv` ve `sales-q3.csv` dosyalarına çift tıklayın. Her pencerede **Grafik** sekmesine geçin. City ve Sales seçiliyken İstanbul'daki değişimi karşılaştırın. Veriler kurgusaldır.
 3. Dosyalarda bir öğeye sağ tıklayıp **Ask ChatGPT**'yi seçin. Sorunuzu yazıp Enter'a basın. Sağdaki taslakta yalnızca soru ve öğe bilgileri yer alır. Bir satırı paylaşmak için Veri'de o satırın bağlam menüsünü kullanın.
 
-[Sağ tık](docs/screenshots/v02-menu.png) · [Soru kutusu](docs/screenshots/v02-question.png) · [Tablo](docs/screenshots/v02-table.png) · [Çizgi grafik](docs/screenshots/v02-line.png) · [Editör](docs/screenshots/v02-editor.png)
+[Satış grafiği](docs/screenshots/v04-chart.png) · [Koyu temada grafik](docs/screenshots/v04-data-dark.png)
 
 QEMU'da 2 çekirdek / 4 GiB BIOS ve 4 çekirdek / 8 GiB UEFI açılışları doğrulandı. [Performans ölçümü](docs/PERFORMANCE.md)
 
@@ -23,20 +31,20 @@ QEMU'da 2 çekirdek / 4 GiB BIOS ve 4 çekirdek / 8 GiB UEFI açılışları do�
 
 ## Bulutta deneme
 
-Gereken dosyalar `build/AstraOS-0.3.iso` ve `build/AstraOS-0.3.iso.sha256`. Aynı dizinde doğrulamak için `sha256sum -c AstraOS-0.3.iso.sha256` çalıştırılır. Test betiği QEMU, qemu-img, SeaBIOS ve UEFI profili için OVMF kullanır. İlk çalıştırmada boş 24 GiB sanal disk oluşturur. Kayıt dizininin başlangıçta bulunmaması gerekir.
+Gereken dosyalar `build/AstraOS-0.4.iso` ve `build/AstraOS-0.4.iso.sha256`. Aynı dizinde doğrulamak için `sha256sum -c AstraOS-0.4.iso.sha256` çalıştırılır. Test betiği QEMU, qemu-img, SeaBIOS ve UEFI profili için OVMF kullanır. İlk çalıştırmada boş 24 GiB sanal disk oluşturur. Kayıt dizininin başlangıçta bulunmaması gerekir.
 
 ```sh
-python3 tests/vm.py start runs/bios --iso build/AstraOS-0.3.iso --profile 2x4 --firmware bios
+python3 tests/vm.py start runs/bios --iso build/AstraOS-0.4.iso --profile 2x4 --firmware bios
 python3 tests/vm.py capture runs/bios desktop.png
 python3 tests/vm.py key runs/bios ctrl-meta_l-spc
 python3 tests/vm.py powerdown runs/bios
-python3 tests/vm.py start runs/uefi --iso build/AstraOS-0.3.iso --profile 4x8 --firmware uefi
+python3 tests/vm.py start runs/uefi --iso build/AstraOS-0.4.iso --profile 4x8 --firmware uefi
 ```
 
 Grafik ekranı olan izole bir sanal makine ortamında, disk eklemeden Live oturum açmak için aşağıdaki komut da kullanılabilir.
 
 ```sh
-qemu-system-x86_64 -machine q35,accel=tcg -cpu max -m 4096 -smp 2 -vga std -nic user -cdrom build/AstraOS-0.3.iso -boot d
+qemu-system-x86_64 -machine q35,accel=tcg -cpu max -m 4096 -smp 2 -vga std -nic user -cdrom build/AstraOS-0.4.iso -boot d
 ```
 
 Açılışta İngilizce, Türkçe veya yazılımsal çizim seçilir. Live oturum geçicidir. Debian Live varsayılan kullanıcısı user, kilit ekranı için varsayılan parola live. Uygulama başlatıcısında **Install AstraOS (offline)** veya **AstraOS’u Kur (çevrimdışı)** Calamares’i açar. Sihirbaz en az 15 GiB ister. Test hedefi yalnızca bu amaçla oluşturulan boş sanal disktir. Kurulumdan sonra aynı sanal makineyi `python3 tests/vm.py start runs/bios --installed` ile ISO olmadan çalıştırabilirsiniz.
@@ -58,11 +66,11 @@ Açılışta İngilizce, Türkçe veya yazılımsal çizim seçilir. Live oturum
 
 [OpenAI’nin açık kaynak uygulamalar için sunduğu yöntem](https://developers.openai.com/siwc/token-sharing-open-source) API anahtarı istemez. Erişim hesabınıza, çalışma alanınıza ve verilen izne bağlıdır. Kullanım ChatGPT planınızdan veya kredilerinizden düşebilir. [Kullanımı yönet](https://chatgpt.com/settings/usage)
 
-Panelin geçmişi ChatGPT web geçmişinden ayrıdır. Panel kapandığında konuşma temizlenir. Kalıcı kurulumda geçerli oturum yeniden kullanılabilir. Live oturum kapanışta tüm değişiklikleri kaybeder. Dosyaların içeriği ve görsel verileri yüklenmez. [Güvenlik ve sınırlar](docs/SECURITY.md) · [Test verileriyle örnek sohbet](docs/screenshots/v03-offline-test.png)
+Panelin geçmişi ChatGPT web geçmişinden ayrıdır. Panel kapandığında konuşma temizlenir. Kalıcı kurulumda geçerli oturum yeniden kullanılabilir. Live oturum kapanışta tüm değişiklikleri kaybeder. Dosyaların içeriği ve görsel verileri yüklenmez. [Güvenlik ve sınırlar](docs/SECURITY.md) · [Test verileriyle örnek sohbet](docs/screenshots/v04-chat-test.png)
 
 ## Sanal makinede önceki sürümden geçiş
 
-Sanal makine kapalıyken optik sürücüdeki eski ISO'yu yenisiyle değiştirin. Sanal sabit diski olduğu gibi bırakın. Geçici deneme için sanal makineyi optik sürücüden başlatın. 0.3 ISO'su daha önce kurulmuş bir sistemi kendiliğinden güncellemez.
+Sanal makine kapalıyken optik sürücüdeki eski ISO'yu yenisiyle değiştirin. Sanal sabit diski olduğu gibi bırakın. Geçici deneme için sanal makineyi optik sürücüden başlatın. 0.4 ISO'su daha önce kurulmuş bir sistemi kendiliğinden güncellemez.
 
 ## Kaynaktan derleme
 
@@ -71,16 +79,16 @@ Sanal makine kapalıyken optik sürücüdeki eski ISO'yu yenisiyle değiştirin.
 ```sh
 mkdir -p build
 curl --fail --location --output build/debian-live.iso https://cdimage.debian.org/debian-cd/13.8.0-live/amd64/iso-hybrid/debian-live-13.8.0-amd64-xfce.iso
-python3 scripts/build.py build/debian-live.iso build/AstraOS-0.3.iso
+python3 scripts/build.py build/debian-live.iso build/AstraOS-0.4.iso
 ```
 
-Kaynak kalıbın SHA-256 değeri `99e40aa5a1602454f28042a1199852e90c283182f29ba3736cb4f3f0fe174dae`. Çıktı dosyası önceden var olmamalıdır. 0.3 için alternatif girdi, [0.1 sağlama değeriyle](build/AstraOS.iso.sha256) doğrulanmış AstraOS.iso dosyasıdır. Bu sürümde denenen derleme komutları aşağıdadır.
+Kaynak kalıbın SHA-256 değeri `99e40aa5a1602454f28042a1199852e90c283182f29ba3736cb4f3f0fe174dae`. Çıktı dosyası önceden var olmamalıdır. 0.4 için alternatif girdi, [0.1 sağlama değeriyle](build/AstraOS.iso.sha256) doğrulanmış AstraOS.iso dosyasıdır. Bu sürümde denenen derleme komutları aşağıdadır.
 
 ```sh
-python3 scripts/build.py build/AstraOS.iso build/AstraOS-0.3.iso
-python3 tests/check-image.py build/AstraOS-0.3.iso
+python3 scripts/build.py build/AstraOS.iso build/AstraOS-0.4.iso
+python3 tests/check-image.py build/AstraOS-0.4.iso
 ```
 
-Her derleme kendi sağlama dosyasını üretir. Farklı ortamlarda birebir aynı bayt dizisi doğrulanmadı. Görsel varlıklar hazır gelir. Yeniden çizim için scripts/render-art.py, Pillow, NumPy ve DejaVu Serif gerekir.
+Her derleme kendi sağlama dosyasını üretir. Farklı ortamlarda birebir aynı bayt dizisi doğrulanmadı. Görsel varlıklar hazır gelir. Yeniden çizim için scripts/render-art.py, scripts/render-ui.py, Pillow, NumPy ve DejaVu Serif gerekir.
 
 [Kaynak kalıp dizini](https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/) · [Debian arşivi](https://cdimage.debian.org/mirror/cdimage/archive/) · [Mimari](ARCHITECTURE.md) · [Testler](TEST_REPORT.md) · [Donanım](docs/HARDWARE.md) · [Performans](docs/PERFORMANCE.md) · [Lisanslar](licenses/README.md)

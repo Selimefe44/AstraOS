@@ -7,3 +7,4 @@ __pycache__/
 *.iso
 !/build/AstraOS-0.2.iso.sha256
 !/build/AstraOS-0.3.iso.sha256
+!/build/AstraOS-0.4.iso.sha256

@@ -11,7 +11,7 @@ import sys
 
 SHARE = Path(__file__).resolve().parents[1] / 'share/astra'
 sys.path.insert(0, str(SHARE / 'context'))
-from common import Gtk, tr, insert_ask, error
+from common import Gtk, tr, insert_ask, error, style_window
 import gi
 gi.require_version('PangoCairo', '1.0')
 from gi.repository import Gdk, Pango, PangoCairo
@@ -103,7 +103,7 @@ def compact(value):
 
 def segment(labels, callback):
     box = Gtk.Box(homogeneous=True)
-    box.get_style_context().add_class('linked')
+    box.get_style_context().add_class('segment')
     buttons = []
     for i, label in enumerate(labels):
         button = Gtk.RadioButton.new_with_label_from_widget(buttons[0] if i else None, label)
@@ -118,44 +118,50 @@ class Viewer(Gtk.Window):
     def __init__(self, path):
         super().__init__(title=tr('Astra Data', 'Astra Veri'))
         display = Gdk.Display.get_default()
-        geometry = (display.get_primary_monitor() or display.get_monitor(0)).get_geometry()
+        geometry = (display.get_primary_monitor() or display.get_monitor(0)).get_workarea()
         w, h = geometry.width, geometry.height
-        width, height = max(500, int(w*.56)), max(385, int(h*.68))
-        sidebar = min(384, max(308, round(w/4)))
-        left = max(6, min(int(w*.21), w-width-sidebar-20))
+        width, height = max(540, int(w*.56)), max(375, int(h*.68))
+        left = max(8, min(int(w*.21), w-width-420))
         self.set_default_size(width, height)
-        self.move(geometry.x+left, geometry.y+int(h*.20))
-        self.set_border_width(10)
-        css = Gtk.CssProvider()
-        css.load_from_data(b"""
-            window.data { background: mix(@theme_base_color, #679aac, .06);
-                          color: mix(@theme_fg_color, #4082a4, .22); font-size: 12px; }
-            .data button, .data entry { background: alpha(#679aac, .04); min-height: 22px;
-                border: 1px solid alpha(#679aac,.45); padding: 3px 8px; box-shadow: none; }
-            .data button:hover { background: alpha(#679aac, .16); }
-            .data button:checked { background: alpha(#679aac, .23); font-weight: bold; }
-        """)
-        self.get_style_context().add_class('data')
-        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.move(geometry.x+left, geometry.y+max(4, min(int(h*.17), h-height-48)))
+        self.set_border_width(13)
         self.set_icon_name('x-office-spreadsheet')
+        style_window(self, 'data', """
+            window.data { background: SURFACE; }
+            .data .segment { background: CONTROL; padding: 3px; border-radius: 11px; }
+            .data .segment button { padding: 2px 14px; font-size: 12px; border-radius: 8px; }
+            .data .segment button:checked { background: PAPER; color: INK;
+                    font-weight: bold; box-shadow: 0 1px 3px alpha(#06144b,.14); }
+            .data .plot { background: PAPER; color: INK; border-radius: 14px; }
+            .data .metric-label { font-size: 12px; color: MUTED; }
+            .data button.open { color: ACCENT; font-weight: bold; }
+            .data entry.location { background: transparent; font-size: 15px;
+                    font-weight: bold; padding-left: 2px; }
+            .data entry.location image { color: ACCENT; }
+            .data .caption { font-size: 12px; color: MUTED; }
+        """)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.add(box)
         toolbar = Gtk.Box(spacing=6)
         self.location = Gtk.Entry(editable=False, can_focus=False)
-        self.location.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, 'x-office-spreadsheet')
+        self.location.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, 'x-office-spreadsheet-symbolic')
+        self.location.get_style_context().add_class('location')
         toolbar.pack_start(self.location, True, True, 0)
         open_button = Gtk.Button(label=tr('Open', 'Aç'))
+        open_button.get_style_context().add_class('open')
         open_button.connect('clicked', self.choose)
         toolbar.add(open_button)
         box.pack_start(toolbar, False, False, 0)
         self.summary = Gtk.Label(xalign=0)
-        self.summary.get_style_context().add_class('dim-label')
-        box.pack_start(self.summary, False, False, 0)
+        self.summary.get_style_context().add_class('caption')
+        switcher = Gtk.Box(spacing=10)
+        switcher.pack_start(self.summary, True, True, 0)
+        box.pack_start(switcher, False, False, 0)
 
         self.stack = Gtk.Stack()
         tabs, self.tabs = segment([tr('Table', 'Tablo'), tr('Chart', 'Grafik')],
                                   lambda i: self.stack.set_visible_child_name(str(i)))
-        box.pack_start(tabs, False, False, 0)
+        switcher.pack_end(tabs, False, False, 0)
         box.pack_start(self.stack, True, True, 0)
         scroll = Gtk.ScrolledWindow()
         self.table = Gtk.TreeView()
@@ -174,17 +180,21 @@ class Viewer(Gtk.Window):
         self.metric = Gtk.ComboBoxText()
         for label, combo in ((tr('Group', 'Grup'), self.category),
                              (tr('Value', 'Değer'), self.metric)):
-            controls.add(Gtk.Label(label=label))
+            caption = Gtk.Label(label=label)
+            caption.get_style_context().add_class('metric-label')
+            controls.add(caption)
+            combo.get_accessible().set_name(label)
             combo.get_cells()[0].set_property('ellipsize', Pango.EllipsizeMode.END)
             combo.set_size_request(95, -1)
             controls.pack_start(combo, True, True, 0)
             combo.connect('changed', self.refresh)
         self.plot = Gtk.DrawingArea()
+        self.plot.get_style_context().add_class('plot')
         self.plot.set_size_request(360, 130)
         self.plot.connect('draw', self.render)
         chart.pack_start(self.plot, True, True, 0)
         self.status = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
-        self.status.get_style_context().add_class('dim-label')
+        self.status.get_style_context().add_class('caption')
         chart.pack_start(self.status, False, False, 0)
         self.points = []
         self.show_all()
@@ -205,7 +215,8 @@ class Viewer(Gtk.Window):
         self.labels = labels
         self.rows = rows
         self.set_title(f"{tr('Astra Data', 'Astra Veri')}  ·  {path.name}")
-        self.location.set_text(str(path))
+        self.location.set_text(path.name)
+        self.location.set_tooltip_text(str(path))
         self.summary.set_text((tr('Example    ·    ', 'Örnek    ·    ') if path == SAMPLE else '') +
                               f"{len(rows)} {tr('rows', 'satır')}    ·    {len(labels)} {tr('columns', 'sütun')}")
         self.table.set_model(None)
@@ -220,6 +231,7 @@ class Viewer(Gtk.Window):
             col.set_resizable(True)
             col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
             col.set_fixed_width(148)
+            col.set_expand(True)
             col.set_sort_column_id(i)
             self.table.append_column(col)
         self.table.set_model(model)
@@ -276,7 +288,10 @@ class Viewer(Gtk.Window):
             return
         width, height = area.get_allocated_width(), area.get_allocated_height()
         fg = area.get_style_context().get_color(Gtk.StateFlags.NORMAL)
-        ink = (.13, .24, .32) if fg.red < .55 else (.70, .86, .96)
+        dark = fg.red > .55
+        ink = (.88, .91, 1) if dark else (.16, .21, .33)
+        blue = (.41, .72, 1) if dark else (.07, .39, .86)
+        Gtk.render_background(area.get_style_context(), cr, 0, 0, width, height)
         def label(x, y, value, align='center', limit=70):
             layout = area.create_pango_layout(str(value))
             layout.set_font_description(Pango.FontDescription('Sans 9'))
@@ -302,34 +317,48 @@ class Viewer(Gtk.Window):
                     if f * unit >= step_size)
         first, last_tick = math.floor(low/tick), math.ceil(high/tick)
         low, high = first * tick, last_tick * tick
-        bottom = height - 30
-        step = (width - 88) / len(self.points)
+        bottom = height - 36
+        step = (width - 102) / len(self.points)
         def y(v):
-            return bottom - (v-low)/(high-low)*(bottom-22)
+            return bottom - (v-low)/(high-low)*(bottom-30)
         cr.set_line_width(1)
         for n in range(first, last_tick+1):
             val = n*tick
             at = round(y(val)) + .5
             cr.set_source_rgba(*ink, .13)
             cr.move_to(78, at)
-            cr.line_to(width-10, at)
+            cr.line_to(width-24, at)
             cr.stroke()
             label(70, at-8, compact(val), 'right')
         last = None
         for i, (name, value) in enumerate(self.points):
             x = 78 + step*(i+.5)
-            cr.set_source_rgb(*ink)
+            cr.set_source_rgb(*blue)
             if self.modes[0].get_active():
-                bar = min(32, step * .46)
-                cr.rectangle(x-bar/2, y(value), bar, y(0)-y(value))
-                cr.fill()
+                bar = min(48, step * .48)
+                size = abs(y(0)-y(value))
+                radius = min(7, bar/2, size/2)
+                if size > 0:
+                    cr.save()
+                    cr.translate(x, y(0))
+                    if value < 0:
+                        cr.scale(1, -1)
+                    cr.move_to(-bar/2, 0)
+                    cr.arc(-bar/2+radius, -size+radius, radius, math.pi, 1.5*math.pi)
+                    cr.arc(bar/2-radius, -size+radius, radius, 1.5*math.pi, math.tau)
+                    cr.line_to(bar/2, 0)
+                    cr.close_path()
+                    cr.fill()
+                    cr.restore()
+                if step >= 83 and height >= 195:
+                    label(x, y(value) - 20 if value >= 0 else y(value) + 3, compact(value), limit=step-6)
             else:
                 if last:
-                    cr.set_line_width(2)
+                    cr.set_line_width(3)
                     cr.move_to(*last)
                     cr.line_to(x, y(value))
                     cr.stroke()
-                cr.arc(x, y(value), 3, 0, math.tau)
+                cr.arc(x, y(value), 4, 0, math.tau)
                 cr.fill()
                 last = x, y(value)
             if i % math.ceil(52/step) == 0:

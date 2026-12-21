@@ -62,14 +62,34 @@ current, count = shell.state[:2]
 # Wait for Xfwm4 to finish mapping and focusing the new window before switching.
 wait(lambda: shell.state[2] == test_window.get_window().get_xid(), 'Test window received initial focus')
 target = (current + 1) % count
-# Separate the two user actions while Xfwm4 processes focus changes.
-time.sleep(.25)
-shell.switch(target)
-wait(lambda: shell.state[0] == target and not shell.state[3], 'Workspace switch hides other workspace tasks')
-# Separate the two user actions while Xfwm4 processes focus changes.
-time.sleep(.25)
-shell.switch(current)
-wait(lambda: shell.state[0] == current and shell.state[3], 'Returning restores task list')
+# A longer stress run can exercise the same transitions repeatedly.
+for _ in range(int(os.environ.get("ASTRA_WORKSPACE_ROUNDS", "1"))):
+    time.sleep(.25)
+    shell.switch(target)
+    wait(lambda: shell.state[0] == target and not shell.state[3], 'Workspace switch hides other workspace tasks')
+    time.sleep(.25)
+    shell.switch(current)
+    wait(lambda: shell.state[0] == current and shell.state[3], 'Returning restores task list')
+
+# Emulate events arriving while Xlib is already answering another request.
+# The fd doesn't become readable a second time for those buffered events.
+snapshot = shell.x.snapshot
+def during_read():
+    old = snapshot()
+    shell.x.snapshot = snapshot
+    test_window.set_title("Updated during snapshot")
+    test_window.get_display().sync()
+    deadline = time.monotonic() + 2
+    while not shell.x.pending():
+        assert time.monotonic() < deadline
+        time.sleep(.01)
+    return old
+
+shell.x.changed_windows()
+shell.x.snapshot = during_read
+shell.refresh_windows()
+wait(lambda: any(t == 'Updated during snapshot' for _, t in shell.state[3]),
+     'Xlib queued updates reach the task list')
 shell.focus(test_window.get_window().get_xid())
 wait(lambda: shell.state[2] == test_window.get_window().get_xid(), 'Task button focuses application')
 test_window.destroy()

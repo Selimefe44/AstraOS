@@ -1,5 +1,20 @@
 # AstraOS görsel referans incelemesi
 
+## 0.4 · Masaüstü ve sohbet
+
+Bu sürümde Apple’ın herkese açık Human Interface Guidelines belgelerini, GTK 3 ve Xfwm4 masaüstünde aşağıdaki kararlar için kullandık.
+
+| Kaynak | AstraOS’ta uygulama |
+| --- | --- |
+| [macOS için tasarım](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos/) | Pencerelerin başlığı ortada, kapatma ve küçültme solda. Dar ekranlarda kısayol yazısı gizlenir. |
+| [Araç çubukları](https://developer.apple.com/design/human-interface-guidelines/toolbars/) | Başlatma, açık pencereler ve sistem denetimleri ayrı gruplardır. Dosya yolu ile arama aynı araç çubuğunda yer alır. |
+| [Kenar çubukları](https://developer.apple.com/design/human-interface-guidelines/sidebars/) | Dosyalar’da etkin konum, simge, kalın yazı ve renkli seçimle ayırt edilir. Ask ChatGPT sağda bağımsız, boyutlandırılabilir bir penceredir. |
+| [Malzemeler](https://developer.apple.com/design/human-interface-guidelines/materials) | Renk geçişleri ve belirgin ön planlar, açık ve koyu temada okunabilirlik için kullanılır. Hareketli arka plan bulanıklığı gerekmez. |
+
+Sistem yazı tipi kullanılır. AstraOS’un güneş motifi üç ekran oranı için çizilmiş yeni manzarada devam eder. Uygulama simgeleri ve karşılama küresi bu proje için üretildi. Apple yazı tipleri, SF Symbols veya macOS varlıkları dağıtıma dahil edilmedi.
+
+[Ask ChatGPT](screenshots/v04-panel.png) · [Koyu görünüm](screenshots/v04-dark.png) · [Çevrimdışı test mesajları](screenshots/v04-chat-test.png) · [Satış grafiği](screenshots/v04-chart.png)
+
 ## 0.3 · Sağ panelde sohbet
 
 Videonun 25–29. saniyelerinde sağ sütun, açık belgenin yanında kalıyor. AstraOS 0.3 aynı alana hesap menüsü, kaydırılabilir mesaj geçmişi, düzenlenebilir seçim ve gönderme düğmesini yerleştirir. Sohbet doğrudan panelde ilerler. Kullanıcı onayı olmadan görev başlatan bir ajan bulunmaz. [Live görüntüsü](screenshots/v03-panel.png) · [Çevrimdışı test yanıtları](screenshots/v03-offline-test.png)

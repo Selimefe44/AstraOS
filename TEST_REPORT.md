@@ -1,3 +1,38 @@
+# AstraOS 0.4 doğrulama raporu
+
+## Sürüm ve kapsam
+
+Kalıp 3.640.524.800 bayt. SHA-256 değeri `0fc881b673f81fd5993ac905b3fb33a6ce1a7c4ed34e41a1c13c6561a279f2ff`. İzole bulutta doğrulanmış 0.1 kalıbı girdi olarak kullanıldı. `tests/check-image.py` 176 dosyayı, izinleri, sembolik bağlantıları, Live katman özetlerini, BIOS ve UEFI kayıtlarını ve açılış menülerini doğruladı.
+
+## Arayüz ve görev çubuğu
+
+- Xfwm4 ve Xvfb ile 800×600, 1024×768 ve 1366×768 boyutlarında görev çubuğu, uygulama menüsü, pencereler, çalışma alanları, bildirimler, ayarlar ve Ask ChatGPT sınandı. İlk testte 1366 piksel genişlikte pencerenin 404 piksellik iç alanına 12 piksellik yeniden boyutlandırma alanı eklenince önceki 410 piksel sınırı aşıldı. Test artık iç ve dış boyutları ayrı denetliyor. Panel ekranın sağına hizalanıyor ve ekranın yarısından azını kaplıyor.
+- Çalışma alanı değişimlerinde bazen görev çubuğunda önceki pencere listesi kalıyordu. İlk düzeltmenin ardından 20 turluk denemenin 9. dönüşünde sorun yeniden görüldü. Xlib kuyruğunda GLib'in kaçırdığı olayları kontrol eden ikinci düzeltmeden sonra 1366×768 üzerinde 20 gidiş ve 20 dönüş geçti. Üç ekran boyutunda üçer tur içeren tam test dizisi de geçti. Testlerin her adımında en fazla dört saniye beklendi. Bu bir kare hızı ölçümü değildir.
+- [Koyu başlangıç ekranı](docs/screenshots/v04-dark.png) ve [örnek sohbet](docs/screenshots/v04-chat-test.png) Xvfb üzerinde yerel uygulamadan alındı. Giriş için geçici anahtarlar ve yanıtlar için örnek veriler kullanıldı. 27 sohbet testi geçti. Üç hızlı işlem taslak metnini korudu. Kullanıcı onayı olmadan ileti gönderilmedi. Dosya, CSV satırı, editör, notlar ve VTE seçimi tek panele ulaştı.
+
+Tekrar çalıştırmak için izole test ortamında aşağıdaki komutlar kullanılabilir.
+
+```sh
+/usr/bin/python3 -B -m unittest discover -s tests -p 'chat_*.py'
+ASTRA_WORKSPACE_ROUNDS=3 bash tests/desktop-suite.sh
+python3 tests/check-image.py build/AstraOS-0.4.iso
+```
+
+## QEMU Live
+
+İki profil de aynı ISO ve her biri için ayrı, boş birer sanal diskle sırayla çalıştırıldı.
+
+- **BIOS, 2 vCPU ve 4 GiB, Türkçe.** Görev çubuğundan [Ask ChatGPT](docs/screenshots/v04-panel.png) açıldı. [Uygulama menüsü](docs/screenshots/v04-launcher.png) ve Dosyalar panelle birlikte kullanıldı. Dosyalar → Örnekler → `sales-q3.csv` yolu Astra Veri’yi açtı. [Grafik](docs/screenshots/v04-chart.png) sekmesinde beş şehir için sütunlar ve toplamlar göründü. Yalova 49.310 ve Bursa 23.500 olarak okundu.
+- **UEFI, 4 vCPU ve 8 GiB, İngilizce.** Ctrl + Alt + T ile Astra Terminal, Ctrl + Super + Space ile Ask ChatGPT açıldı. Panel sağa yerleşti. Alt + Tab ile terminale dönüldü. [Performans raporu](docs/PERFORMANCE.md) iki durumun ölçümünü içerir.
+
+## Sınırlar
+
+- Yerel HTTP üzerinden tek dosyanın tamamı okundu ve özeti yukarıdaki değerle eşleşti. Kısmi indirme isteğine HTTP 206 yanıtı alındı. Bulut dışından 3,4 GiB aktarım sınanmadı.
+- Sohbet testlerinin giriş adımı yerel geri dönüş adresinde geçici bir sunucu kullanır. Bu bağlantıyı engelleyen test ortamında giriş testleri çalışmadı. İzole bulutta yerel bağlantıya izin verildiğinde aynı 27 test geçti. Gerçek hesap açılmadı, gerçek kimlik doğrulaması, plan erişimi veya canlı yanıt sınanmadı.
+- 0.4 için VirtualBox, kalıcı kurulum, yeniden başlatma sonrası dosya kalıcılığı, fiziksel donanım ve uzun süreli yük testi yapılmadı. Live oturum kapatıldığında değişiklikler kaybolur.
+
+---
+
 # AstraOS 0.3 doğrulama raporu
 
 ## ISO ve dağıtım

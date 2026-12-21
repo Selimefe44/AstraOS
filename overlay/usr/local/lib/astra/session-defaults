@@ -19,9 +19,9 @@ if [ ! -e "$state/session-defaults-v1" ]; then
     set_value xfce4-desktop /backdrop/single-workspace-number int 0
     set_value xfwm4 /general/workspace_count int 4
     set_value xfwm4 /general/theme string Astra
-    set_value xfwm4 /general/title_font string 'Sans Bold 9'
-    set_value xfwm4 /general/title_alignment string left
-    set_value xfwm4 /general/button_layout string '|HMC'
+    set_value xfwm4 /general/title_font string 'Sans Bold 10'
+    set_value xfwm4 /general/title_alignment string center
+    set_value xfwm4 /general/button_layout string 'CHM|'
     set_value xfwm4 /general/use_compositing bool false
     set_value xfce4-keyboard-shortcuts '/commands/default/<Primary><Super>space' string astra-ask
     set_value xfce4-keyboard-shortcuts '/commands/custom/<Primary><Super>space' string astra-ask

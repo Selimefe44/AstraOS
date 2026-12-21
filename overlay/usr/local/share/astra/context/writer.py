@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 import gi
-from common import GLib, Gio, Gtk, error, insert_ask, tr
+from common import GLib, Gio, Gtk, error, insert_ask, tr, style_window
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Pango
 try:
@@ -22,17 +22,6 @@ class Writer(Gtk.ApplicationWindow):
         self.etag = None
         self.set_name("astra-writer")
         self.position_window()
-        self.css = Gtk.CssProvider()
-        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), self.css,
-                                                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        settings = self.get_settings()
-        changed = settings.connect("notify::gtk-theme-name", self.apply_theme)
-
-        def cleanup(*_):
-            settings.disconnect(changed)
-            Gtk.StyleContext.remove_provider_for_screen(self.get_screen(), self.css)
-
-        self.connect("destroy", cleanup)
         if GtkSource and not notes:
             self.buffer = GtkSource.Buffer()
             self.view = GtkSource.View.new_with_buffer(self.buffer)
@@ -46,9 +35,9 @@ class Writer(Gtk.ApplicationWindow):
             self.buffer = self.view.get_buffer()
         self.view.set_monospace(not notes)
         self.view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR if notes else Gtk.WrapMode.NONE)
-        self.view.set_left_margin(20 if notes else 8)
+        self.view.set_left_margin(24 if notes else 12)
         self.view.set_right_margin(16)
-        self.view.set_top_margin(18 if notes else 9)
+        self.view.set_top_margin(22 if notes else 15)
         self.view.set_bottom_margin(14)
         self.view.set_pixels_below_lines(5 if notes else 2)
 
@@ -57,7 +46,7 @@ class Writer(Gtk.ApplicationWindow):
         scroll = Gtk.ScrolledWindow()
         scroll.add(self.view)
         page.pack_start(scroll, True, True, 0)
-        self.footer = Gtk.Box(spacing=3)
+        self.footer = Gtk.Box(spacing=7)
         self.footer.set_name("writer-footer")
         page.pack_start(self.footer, False, False, 0)
         self.position = Gtk.Label(xalign=0)
@@ -68,7 +57,18 @@ class Writer(Gtk.ApplicationWindow):
             self.button("document-open-symbolic", tr("Open", "Aç"), self.open, "Ctrl+O")
         self.button("document-save-symbolic", tr("Save", "Kaydet"), self.save, "Ctrl+S")
         self.buffer.connect("notify::cursor-position", self.update_status)
-        self.apply_theme()
+        style_window(self, "notes" if notes else "editor", """
+            #astra-writer textview, #astra-writer textview text {
+                background-color: PAPER; color: INK; caret-color: ACCENT; font-size: 14px;
+            }
+            #astra-writer.notes textview text { font: 16px Sans; }
+            #astra-writer textview border { color: MUTED; background-color: SURFACE; }
+            #writer-footer { background-color: SURFACE; border-top: 1px solid EDGE;
+                             padding: 7px 10px; color: MUTED; font-size: 12px; }
+            #writer-footer button { min-height: 22px; min-width: 22px; padding: 3px 8px; }
+            #writer-footer button.save { background: #1263dc; color: white; font-weight: bold; }
+            #writer-footer button.save:hover { background: #1059c8; }
+        """, self.apply_theme)
         self.view.grab_focus()
         self.view.connect_after("populate-popup", self.popup)
         self.buffer.connect("modified-changed", lambda *_: self.title())
@@ -83,7 +83,7 @@ class Writer(Gtk.ApplicationWindow):
         width = min(840, max(400, int(area.width * (.39 if self.notes else .56))))
         height = min(750, max(300, int(area.height * .69)))
         # Leave the Ask sidebar visible when both windows fit.
-        room = area.width - max(310, area.width // 4) - 18
+        room = area.width - 418
         if room >= 400:
             width = min(width, room)
         width = min(width, area.width - 20)
@@ -93,27 +93,10 @@ class Writer(Gtk.ApplicationWindow):
         self.set_default_size(width, height)
         self.move(area.x + max(8, x), area.y + max(4, y))
 
-    def apply_theme(self, *_):
-        dark = "dark" in self.get_settings().get_property("gtk-theme-name").lower()
-        paper, ink, muted, edge, hover, accent = (
-            ("#182a36", "#edf5f9", "#bad1db", "#38505d", "#314b5b", "#ffb47f") if dark else
-            ("#f5f8f9", "#193649", "#476478", "#b9cdd5", "#e0edf2", "#c27039"))
+    def apply_theme(self, dark):
         if GtkSource and not self.notes:
             schemes = GtkSource.StyleSchemeManager.get_default()
             self.buffer.set_style_scheme(schemes.get_scheme("oblivion" if dark else "classic"))
-        self.css.load_from_data(f"""
-            #astra-writer textview, #astra-writer textview text {{
-                background-color: {paper}; color: {ink}; caret-color: {accent};
-                font-size: {15 if self.notes else 13}px;
-            }}
-            #astra-writer textview border {{ color: {muted}; background-color: {paper}; }}
-            #writer-footer {{ background-color: {paper}; border-top: 1px solid {edge};
-                              padding: 3px 6px; color: {muted}; font-size: 12px; }}
-            #writer-footer button {{ background: transparent; border: none; box-shadow: none;
-                                     border-radius: 4px; min-height: 22px; min-width: 22px;
-                                     padding: 1px 5px; color: {ink}; }}
-            #writer-footer button:hover {{ background-color: {hover}; }}
-        """.encode())
 
     def update_status(self, *_):
         it = self.buffer.get_iter_at_mark(self.buffer.get_insert())
@@ -128,6 +111,10 @@ class Writer(Gtk.ApplicationWindow):
 
     def button(self, icon, label, callback, shortcut):
         widget = Gtk.Button.new_from_icon_name(icon, Gtk.IconSize.MENU)
+        if icon == "document-save-symbolic":
+            widget.set_label(label)
+            widget.set_always_show_image(True)
+            widget.get_style_context().add_class("save")
         widget.set_tooltip_text(f"{label}  {shortcut}")
         widget.get_accessible().set_name(label)
         widget.connect("clicked", lambda _: callback())

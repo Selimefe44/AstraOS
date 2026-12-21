@@ -14,7 +14,7 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "share/astra/chat"))
 import accounts
@@ -47,6 +47,35 @@ def preferences():
 def safe_name(value):
     # Keep menu/preview content on the displayed line, including unusual filenames.
     return "".join(c if c.isprintable() else "�" for c in value)
+
+
+class Conversation(Gtk.TextView):
+    """Paint the user's messages without breaking keyboard selection or copying."""
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.bubbles = []
+
+    def do_draw_layer(self, layer, cr):
+        if layer != Gtk.TextViewLayer.BELOW_TEXT:
+            return
+        buf = self.get_buffer()
+        area = self.get_visible_rect()
+        for start, end in self.bubbles:
+            first = self.get_iter_location(buf.get_iter_at_offset(start))
+            last = self.get_iter_location(buf.get_iter_at_offset(end))
+            y, bottom = first.y - 8, last.y + last.height + 8
+            if bottom < area.y or y > area.y + area.height:
+                continue
+            left = max(12, first.x - 13) if first.y == last.y else 14
+            right = area.width - 3
+            if right - left < 32:
+                left = right - 32
+            cr.set_source_rgb(*self.bubble_color)
+            for x, cy, a in ((right-15, y+15, -1), (right-15, bottom-15, 0),
+                             (left+15, bottom-15, 1), (left+15, y+15, 2)):
+                cr.arc(x, cy, 15, a * 1.57079633, (a+1) * 1.57079633)
+            cr.close_path()
+            cr.fill()
 
 
 class Ask(Gtk.Application):
@@ -95,46 +124,91 @@ class Ask(Gtk.Application):
         return self.styled(widget, style)
 
     def apply_style(self):
-        palette = (
-            ("#162831", "#1c323f", "#edf6fa", "#adbec6", "#425965", "#29424f", "#f6a469")
-            if self.dark else
-            ("#f5f8f9", "#ffffff", "#193649", "#506675", "#b9cdd5", "#e1edf2", "#c27039"))
+        palette = (("#1c202b", "#292f3f", "#f5f7ff", "#b8c3db", "#414a5e", "#34425b",
+                    "#99c6ff", "#222b41", "#292438") if self.dark else
+                   ("#f7f9fe", "#ffffff", "#172039", "#566079", "#d7dfef", "#e5efff",
+                    "#125ac8", "#ebf3ff", "#f4efff"))
         css = """
-        .astra-ask, .astra-ask headerbar {
-            background: BASE; color: INK; box-shadow: none; font-size: 13px;
-        }
-        .astra-ask decoration { border-radius: 0; box-shadow: none; margin: 1px; background: BASE; border-left: 1px solid EDGE; }
-        .astra-ask headerbar { border: none; border-radius: 0; padding: 4px 8px; min-height: 34px; }
-        .astra-ask .mast { font: bold 18px 'DejaVu Serif'; }
-        .astra-ask .body { padding: 0 12px 8px; }
-        .astra-ask .sheet { background: PAPER; border: 1px solid EDGE; border-radius: 6px; }
-        .astra-ask .section { font-size: 12px; font-weight: bold; }
-        .astra-ask .minor, .astra-ask .footer { font-size: 12px; color: MUTED; }
-        .astra-ask .dot { color: ACCENT; }
-        .astra-ask .sheet textview, .astra-ask .sheet textview text { background: PAPER; color: INK; }
-        .astra-ask .sheet textview text selection { color: PAPER; background: INK; }
-        .astra-ask .sheet textview { font-size: 14px; caret-color: INK; }
-        .astra-ask separator { background: EDGE; min-height: 1px; }
-        .astra-ask button { background: transparent; color: INK; border-radius: 4px;
+        .astra-ask { background: linear-gradient(165deg, SKY, HAZE 29%, BASE 61%); color: INK; font: 13px Sans; }
+        .astra-ask decoration { margin: 1px; box-shadow: none; border-left: 1px solid EDGE; background: BASE; }
+        .astra-ask headerbar { background: SKY; color: INK; border: none; box-shadow: none;
+            border-radius: 0; padding: 6px 12px; min-height: 33px; }
+        .astra-ask .mast { font: bold 15px Sans; }
+        .astra-ask .body { padding: 0 16px 5px; }
+        .astra-ask .intro { font: bold 22px Sans; letter-spacing: -0.6px; }
+        .astra-ask .section { font-size: 12px; color: ACCENT; font-weight: bold; }
+        .astra-ask .minor, .astra-ask .footer { color: MUTED; font-size: 12px; }
+        .astra-ask .caption { color: MUTED; font-size: 13px; }
+        .astra-ask .sheet { background: PAPER; border: 1px solid EDGE; border-radius: 20px;
+            padding: 5px; box-shadow: 0 3px 8px rgba(28,54,109,0.08); }
+        .astra-ask .sheet.focused { border-color: #779fee; box-shadow: 0 0 0 2px rgba(62,125,255,0.13); }
+        .astra-ask textview, .astra-ask textview text { background: transparent; color: INK;
+            font: 14px Sans; caret-color: ACCENT; }
+        .astra-ask textview text selection { color: white; background: #135fcf; }
+        .astra-ask button { background: transparent; color: INK; border-radius: 12px;
             box-shadow: none; text-shadow: none; border: 1px solid transparent;
-            padding: 2px 5px; min-height: 22px; min-width: 16px; }
-        .astra-ask button:hover { background: TINT; }
-        .astra-ask .sheet button, .astra-ask .link { font-weight: bold; font-size: 12px; }
-        .astra-ask button.confirm { border-color: EDGE; background: TINT; }
-        .astra-ask button.confirm:hover { background: INK; color: PAPER; }
-        .astra-ask .auth { background: #141414; color: white; border-radius: 16px; padding: 6px 9px; }
-        .astra-ask .auth:hover { background: #343434; }
-        .astra-ask .account { font-weight: bold; font-size: 12px; }
-        .astra-ask button:disabled { opacity: 0.50; }
-        .astra-ask .footer { border-top: 1px solid EDGE; padding: 10px 12px 6px; }
-        .astra-ask .footer button { font-size: 11px; padding: 3px 1px; }
+            padding: 3px 6px; min-height: 21px; min-width: 16px; }
+        .astra-ask button:hover, .astra-ask button:checked { background: TINT; }
+        .astra-ask button:focus { outline: 2px solid ACCENT; outline-offset: -2px; }
+        .astra-ask button.titlebutton { min-height: 14px; min-width: 14px;
+            border-radius: 50%; padding: 0; color: transparent; -gtk-icon-shadow: none; }
+        .astra-ask button.close { background: #ff625e; }
+        .astra-ask button.minimize { background: #ffbf39; }
+        .astra-ask button.titlebutton:hover { color: #41251b; }
+        .astra-ask .sheet button, .astra-ask .link, .astra-ask .account { font-size: 12px; }
+        .astra-ask .link, .astra-ask .sheet combobox button { color: ACCENT; font-weight: bold; }
+        .astra-ask .sheet combobox button { background: TINT; padding: 3px 9px; }
+        .astra-ask button.confirm { background: linear-gradient(135deg,#1367e6,#484ace);
+            color: white; border-radius: 16px; font-weight: bold; padding: 4px 12px; }
+        .astra-ask button.confirm:hover { background: #124fb9; }
+        .astra-ask button.confirm:disabled { background: TINT; color: MUTED; opacity: 1; }
+        .astra-ask button.auth { background: #141414; color: white; border-radius: 21px;
+            padding: 9px 20px; font-size: 14px; font-weight: bold; }
+        .astra-ask button.auth:hover { background: #333333; }
+        .astra-ask button:disabled { opacity: 0.60; }
+        .astra-ask button.quick { background: PAPER; border: 1px solid EDGE;
+            font-size: 12px; padding: 5px 2px; border-radius: 13px; }
+        .astra-ask button.quick image { color: ACCENT; }
+        .astra-ask button.quick:hover, .astra-ask button.quick.chosen { background: TINT; border-color: #8daff6; color: ACCENT; }
+        .astra-ask .footer { padding: 2px 13px 8px; }
+        .astra-ask .footer button { font-size: 11px; padding: 5px 1px; }
+        .astra-ask .footer button label { margin-top: 4px; }
+        .astra-ask spinner { color: ACCENT; }
         """
-        for key, value in zip(("BASE", "PAPER", "INK", "MUTED", "EDGE", "TINT", "ACCENT"), palette):
+        for key, value in zip(("BASE", "PAPER", "INK", "MUTED", "EDGE", "TINT", "ACCENT", "SKY", "HAZE"), palette):
             css = css.replace(key, value)
         style = Gtk.CssProvider()
         style.load_from_data(css.encode())
         Gtk.StyleContext.add_provider_for_screen(self.window.get_screen(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        Gtk.Settings.get_default().set_property("gtk-enable-animations", not self.reduced)
+        settings = Gtk.Settings.get_default()
+        settings.set_property("gtk-enable-animations", not self.reduced)
+        settings.set_property("gtk-application-prefer-dark-theme", self.dark)
+
+    @staticmethod
+    def art(name, size):
+        folder = Path(__file__).resolve().parents[1] / "share/astra"
+        path = folder / ("chatgpt.png" if name == "chatgpt" else f"ui/{name}.png")
+        return Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), size, size, True))
+
+    def choose(self, _, action):
+        if not self.busy:
+            self.action.set_active_id(action)
+            self.preview.grab_focus()
+
+    def refresh_intro(self):
+        active = self.signed_in()
+        self.intro_text.set_text(self.T(
+            "Write a question or bring in a selection with a right-click. Closing this panel clears the chat.",
+            "Sorunu yaz veya sağ tıkla seçili metni getir. Paneli kapatınca sohbet silinir.") if active else self.T(
+            "Sign in with OpenAI in your browser. Chat here using your ChatGPT plan or credits.",
+            "Tarayıcıda OpenAI hesabınla giriş yap. Buradaki sohbetler ChatGPT planını veya kredilerini kullanır."))
+        self.account.set_visible(bool(self.store and self.store.accounts))
+        self.new.set_visible(bool(active or self.history))
+        self.spinner.set_visible(bool(self.busy))
+        if self.busy:
+            self.spinner.start()
+        else:
+            self.spinner.stop()
 
     def ensure_window(self):
         if self.window:
@@ -147,13 +221,13 @@ class Ask(Gtk.Application):
         self.styled(w, "astra-ask")
         self.apply_style()
         header = Gtk.HeaderBar()
-        header.pack_start(self.label("Ask ChatGPT", "mast"))
+        header.set_custom_title(self.label("Ask ChatGPT", "mast"))
         header.set_show_close_button(True)
-        header.set_decoration_layout(":minimize,close")
+        header.set_decoration_layout("close,minimize:")
         w.set_titlebar(header)
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         w.add(root)
-        box = self.styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5), "body")
+        box = self.styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9), "body")
         root.pack_start(box, True, True, 0)
         top = Gtk.Box(spacing=4)
         self.account = self.styled(Gtk.MenuButton(), "account")
@@ -162,30 +236,79 @@ class Ask(Gtk.Application):
         self.account_name.set_max_width_chars(17)
         self.account.add(self.account_name)
         top.pack_start(self.account, True, True, 0)
-        self.new = Gtk.Button(label=self.T("+ New chat", "+ Yeni sohbet"))
+        self.new = self.styled(Gtk.Button(label=self.T("New chat", "Yeni sohbet")), "link")
+        self.new.set_image(Gtk.Image.new_from_icon_name("document-new-symbolic", Gtk.IconSize.MENU))
+        self.new.set_always_show_image(True)
         self.new.connect("clicked", self.clear_chat)
         top.pack_end(self.new, False, False, 0)
         box.add(top)
         self.signin = self.styled(Gtk.Button(label=self.T("Continue with ChatGPT", "ChatGPT ile devam et")), "auth")
-        self.signin.set_image(Gtk.Image.new_from_icon_name("astra-ask", Gtk.IconSize.MENU))
+        self.signin.set_image(self.art("chatgpt", 20))
         self.signin.set_always_show_image(True)
+        self.signin.get_image().set_margin_end(6)
         self.signin.connect("clicked", self.sign_in)
-        box.add(self.signin)
+        self.intro = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        self.intro.set_valign(Gtk.Align.CENTER)
+        self.orb = self.art("orb", 96)
+        self.intro.add(self.orb)
+        title = self.label(self.T("How can I help?", "Nasıl yardımcı olabilirim?"), "intro")
+        title.set_xalign(.5)
+        self.intro.add(title)
+        self.intro_text = self.label("", "caption")
+        self.intro_text.set_justify(Gtk.Justification.CENTER)
+        self.intro_text.set_xalign(.5)
+        self.intro_text.set_max_width_chars(34)
+        self.intro_text.set_margin_bottom(6)
+        self.intro.add(self.intro_text)
+        self.signin.set_halign(Gtk.Align.CENTER)
+        self.intro.add(self.signin)
 
-        self.log = Gtk.TextView(editable=False, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD_CHAR,
-                                left_margin=11, right_margin=11, top_margin=12, bottom_margin=10)
+        self.log = Conversation(editable=False, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD_CHAR,
+                                left_margin=4, right_margin=4, top_margin=8, bottom_margin=8, pixels_inside_wrap=3)
+        self.log.bubble_color = (.19, .23, .35) if self.dark else (.86, .9, 1)
         self.log.get_accessible().set_name(self.T("Conversation", "Sohbet"))
         self.transcript = self.log.get_buffer()
         self.transcript.create_tag("author", weight=Pango.Weight.BOLD, scale=0.93,
-                                   foreground="#83d7c7" if self.dark else "#106352", pixels_below_lines=3)
-        self.transcript.create_tag("title", family="DejaVu Serif", weight=Pango.Weight.BOLD, scale=1.18)
+                                   foreground="#99c6ff" if self.dark else "#1455bf", pixels_below_lines=6)
+        self.transcript.create_tag("self", weight=Pango.Weight.BOLD, scale=.93,
+                                   foreground="#cbc0ff" if self.dark else "#6642bc", pixels_below_lines=6,
+                                   justification=Gtk.Justification.RIGHT)
+        self.transcript.create_tag("question", justification=Gtk.Justification.RIGHT, left_margin=28,
+                                   right_margin=16,
+                                   pixels_above_lines=9, pixels_below_lines=9)
         self.end = self.transcript.create_mark(None, self.transcript.get_end_iter(), False)
-        self.feed = self.styled(Gtk.ScrolledWindow(), "sheet")
+        self.feed = self.styled(Gtk.ScrolledWindow(), "conversation")
         self.feed.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.feed.add(self.log)
-        box.pack_start(self.feed, True, True, 0)
+        self.stack = Gtk.Stack()
+        self.stack.set_homogeneous(False)
+        self.stack.set_transition_type(Gtk.StackTransitionType.NONE if self.reduced else Gtk.StackTransitionType.CROSSFADE)
+        self.stack.set_transition_duration(140)
+        intro_scroll = Gtk.ScrolledWindow()
+        intro_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        intro_scroll.add(self.intro)
+        self.stack.add_named(intro_scroll, "welcome")
+        self.stack.add_named(self.feed, "chat")
+        box.pack_start(self.stack, True, True, 0)
+        progress = Gtk.Box(spacing=6)
+        self.spinner = Gtk.Spinner()
+        progress.add(self.spinner)
         self.status = self.label("", "section")
-        box.add(self.status)
+        self.status.connect("notify::label", lambda label, _: label.set_visible(bool(label.get_text())))
+        progress.pack_start(self.status, True, True, 0)
+        box.add(progress)
+        self.quick = Gtk.Box(homogeneous=True, spacing=6)
+        self.choices = {}
+        for action, icon in (("explain", "dialog-information-symbolic"),
+                             ("summarize", "format-justify-left-symbolic"),
+                             ("translate", "preferences-desktop-locale-symbolic")):
+            choice = self.styled(Gtk.Button(label=ACTIONS[action][int(self.tr)]), "quick")
+            choice.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU))
+            choice.set_always_show_image(True)
+            choice.connect("clicked", self.choose, action)
+            self.choices[action] = choice
+            self.quick.add(choice)
+        box.add(self.quick)
         self.usage = Gtk.Box(spacing=2)
         self.usage.pack_start(self.label(self.T("Using ChatGPT plan", "ChatGPT planı kullanılıyor")), True, True, 0)
         self.manage = self.styled(Gtk.Button(label=self.T("Manage usage", "Kullanımı yönet")), "link")
@@ -202,12 +325,14 @@ class Ask(Gtk.Application):
         self.action.set_active_id("ask")
         self.action.get_accessible().set_name(self.T("Prompt action", "İstem türü"))
         bar.add(self.action)
-        self.clear = Gtk.Button(label=self.T("Clear", "Temizle"))
+        self.clear = Gtk.Button.new_from_icon_name("edit-clear-symbolic", Gtk.IconSize.MENU)
+        self.clear.set_tooltip_text(self.T("Clear draft", "Taslağı temizle"))
+        self.clear.get_accessible().set_name(self.clear.get_tooltip_text())
         self.clear.connect("clicked", self.reset)
-        bar.pack_end(self.clear, False, False, 0)
-        sheet.add(bar)
-        sheet.add(Gtk.Separator())
+        bar.add(self.clear)
+        self.preview_box = sheet
         self.preview = Gtk.TextView()
+        self.preview.connect("notify::has-focus", self.focus_composer)
         self.preview.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         self.preview.set_left_margin(10)
         self.preview.set_right_margin(10)
@@ -219,8 +344,8 @@ class Ask(Gtk.Application):
         scroll.add(self.preview)
         overlay = Gtk.Overlay()
         overlay.add(scroll)
-        self.placeholder = self.label(self.T("Write a question or select text in an app and choose Ask ChatGPT.",
-                                            "Sorunu yaz veya bir uygulamada metin seçip Ask ChatGPT’ye tıkla."))
+        self.placeholder = self.label(self.T("Ask a question…",
+                                            "Sorunu buraya yaz…"))
         self.placeholder.set_margin_start(13)
         self.placeholder.set_margin_end(10)
         self.placeholder.set_margin_top(10)
@@ -228,33 +353,32 @@ class Ask(Gtk.Application):
         overlay.add_overlay(self.placeholder)
         overlay.set_overlay_pass_through(self.placeholder, True)
         sheet.add(overlay)
-        sheet.add(Gtk.Separator())
-        row = Gtk.Box(spacing=3, border_width=5)
-        row.add(self.counter)
+        self.counter.set_margin_start(4)
+        self.counter.set_margin_top(1)
+        sheet.add(self.counter)
         self.send = self.styled(Gtk.Button(label=self.T("Approve & send", "Onayla ve gönder")), "confirm")
         self.send.set_tooltip_text("Ctrl + Enter")
         self.send.connect("clicked", self.send_prompt)
         self.preview.connect("key-press-event", self.key)
-        row.pack_end(self.send, False, False, 0)
+        bar.pack_end(self.send, False, False, 0)
         self.stop = Gtk.Button(label=self.T("Stop", "Durdur"))
         self.stop.connect("clicked", self.cancel_job)
-        row.pack_end(self.stop, False, False, 0)
-        sheet.add(row)
+        bar.pack_end(self.stop, False, False, 0)
+        sheet.add(bar)
         self.hint = self.label("")
         box.add(self.hint)
         self.set_hint(False)
 
         footer = self.styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5), "footer")
-        footer.add(self.label(self.T("On this computer", "Bu bilgisayarda"), "section"))
         apps = Gtk.Box(homogeneous=True)
-        for tool, icon, label in (
-            ("files", "folder-symbolic", self.T("Files", "Dosyalar")),
-            ("notes", "document-new-symbolic", self.T("Notes", "Notlar")),
-            ("editor", "document-edit-symbolic", self.T("Editor", "Editör")),
-            ("data", "view-grid-symbolic", self.T("Data", "Veriler")),
+        for tool, label in (
+            ("files", self.T("Files", "Dosyalar")),
+            ("notes", self.T("Notes", "Notlar")),
+            ("editor", self.T("Editor", "Editör")),
+            ("data", self.T("Data", "Veriler")),
         ):
             btn = Gtk.Button(label=label)
-            btn.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU))
+            btn.set_image(self.art(tool, 29))
             btn.set_image_position(Gtk.PositionType.TOP)
             btn.set_always_show_image(True)
             btn.connect("clicked", self.launch, tool)
@@ -268,14 +392,19 @@ class Ask(Gtk.Application):
         display = w.get_display()
         monitor = display.get_primary_monitor() or display.get_monitor(0)
         area = monitor.get_workarea()
-        width = min(398, max(328, round(area.width * 0.28)))
+        width = min(404, max(354, round(area.width * 0.307)))
         height = area.height
-        scroll.set_min_content_height(min(98, max(62, round(height * 0.12))))
+        if height < 670:
+            self.orb.set_from_pixbuf(self.art("orb", 56).get_pixbuf())
+            self.intro.set_spacing(4)
+            box.set_spacing(5)
+        scroll.set_min_content_height(min(86, max(52, round(height * 0.105))))
         # GTK's client size excludes header and resize handles. Account for
         # both so that the shelf never obscures the bottom row.
         w.set_default_size(width, max(180, height - 52))
         w.move(area.x + area.width - width, area.y)
         w.show_all()
+        self.status.hide()
         self.sync_account()
         self.show_history()
         if not self.store:
@@ -290,6 +419,10 @@ class Ask(Gtk.Application):
         GLib.idle_add(align)
         self.preview.grab_focus()
         self.update_send(buf)
+
+    def focus_composer(self, widget, _):
+        context = self.preview_box.get_style_context()
+        (context.add_class if widget.has_focus() else context.remove_class)("focused")
 
     def launch(self, _, tool):
         try:
@@ -388,6 +521,7 @@ class Ask(Gtk.Application):
                 item(self.T("Sign out", "Çıkış yap"), lambda _: self.work("logout", self.store.logout))
         menu.show_all()
         self.account.set_popup(menu)
+        self.refresh_intro()
         self.account.set_sensitive(bool(self.store and self.store.accounts and not self.busy))
         self.signin.set_visible(not active and self.busy != "login")
         self.signin.set_sensitive(bool(self.store and not self.busy))
@@ -422,12 +556,19 @@ class Ask(Gtk.Application):
 
     def update_send(self, buf):
         count = buf.get_char_count()
+        self.counter.set_visible(bool(count))
+        self.clear.set_visible(bool(count))
+        self.quick.set_visible(not self.history and not self.busy and self.stack.get_visible_child_name() == "welcome")
+        for name, button in self.choices.items():
+            style = button.get_style_context()
+            (style.add_class if self.action.get_active_id() == name else style.remove_class)("chosen")
         self.placeholder.set_visible(count == 0)
         self.counter.set_text(str(count) + self.T(" chars", " karakter"))
         allowed = 0 < count <= LIMIT and len(buf.get_text(*buf.get_bounds(), False).encode()) <= LIMIT
         if count and not allowed:
             self.counter.set_text(self.T("Over 64 KiB", "64 KiB aşıldı"))
-        self.send.set_sensitive(bool(allowed and not self.busy and self.signed_in()))
+        self.send.set_sensitive(bool(allowed and not self.busy and self.signed_in() and
+                                     buf.get_text(*buf.get_bounds(), False).strip()))
         self.counter.set_tooltip_text(self.T("Maximum 64 KiB", "En fazla 64 KiB"))
 
     def key(self, _, event):
@@ -445,28 +586,34 @@ class Ask(Gtk.Application):
     def append(self, text, tag=None):
         buf = self.transcript
         if tag:
+            offset = buf.get_char_count()
             buf.insert_with_tags_by_name(buf.get_end_iter(), text, tag)
+            if tag == "question":
+                self.log.bubbles.append((offset, buf.get_char_count() - 1))
         else:
             buf.insert(buf.get_end_iter(), text)
 
     def show_history(self, pending=None):
+        self.log.bubbles.clear()
         self.transcript.set_text("")
+        self.refresh_intro()
+        self.quick.set_visible(not self.history and not pending and not self.busy)
         if not self.history and not pending:
-            self.append(self.T("How can I help?", "Nasıl yardımcı olabilirim?") + "\n\n", "title")
-            if self.signed_in():
-                self.append(self.T("Write below or choose Ask ChatGPT from a context menu. This chat ends when you close the panel.",
-                                    "Aşağıya yaz veya sağ tık menüsünden Ask ChatGPT’yi seç. Paneli kapatınca sohbet silinir."))
-            else:
-                self.append(self.T("Sign in with OpenAI in your browser, then chat here. Eligible requests use your ChatGPT plan or credits.",
-                                    "Tarayıcıda OpenAI hesabınla giriş yap, sonra burada sohbet et. Uygun istekler ChatGPT planını veya kredilerini kullanır."))
+            self.stack.set_visible_child_name("welcome")
             return
+        self.stack.set_visible_child_name("chat")
         for message in self.history:
-            self.append((self.T("You", "Sen") if message["role"] == "user" else "ChatGPT") + "\n", "author")
-            self.append(message["content"] + "\n\n")
+            if message["role"] == "user":
+                self.append(self.T("You\n", "Sen\n"), "self")
+                self.append(message["content"] + "\n", "question")
+            else:
+                self.append("ChatGPT\n", "author")
+                self.append(message["content"] + "\n")
+            self.append("\n")
         if pending:
-            self.append(self.T("You\n", "Sen\n"), "author")
-            self.append(pending + "\n\n")
-            self.append("ChatGPT\n", "author")
+            self.append(self.T("You\n", "Sen\n"), "self")
+            self.append(pending + "\n", "question")
+            self.append("\nChatGPT\n", "author")
         self.log.scroll_mark_onscreen(self.end)
 
     def browse(self, uri):
@@ -568,7 +715,9 @@ class Ask(Gtk.Application):
         self.status.set_text("")
         if error:
             self.error(error)
-            if job == "send":
+            if not self.signed_in() and job == "send":
+                self.stack.set_visible_child_name("welcome")
+            elif job == "send":
                 self.append(self.T("\n[Incomplete · excluded from context]", "\n[Tamamlanmadı · bağlama katılmadı]"))
             return
         if job == "send":

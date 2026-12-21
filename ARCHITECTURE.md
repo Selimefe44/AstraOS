@@ -1,4 +1,4 @@
-# AstraOS 0.3 mimarisi
+# AstraOS 0.4 mimarisi
 
 ## Taban ve donanım
 
@@ -38,3 +38,12 @@ Astra Dosyalar (`astra-files`) yerel dizini GIO ile izler. Hızlı arama, klasö
 - `inference.py` her gönderimde seçili hesaba uygun model listesini sorgular. Görünür ilk modeli seçer. OpenAI Responses API üzerinden `stream=true`, `store=false` ile gelen SSE akışını işler. Başarısız gönderimleri otomatik tekrarlamaz. Modelin metni çalıştırılmaz.
 
 Uygulama bağlamı bellekte en fazla sekiz soru ve yanıttan oluşur. Tek taslak 64 KiB, gönderilen metin toplamı 512 KiB ile sınırlıdır. Gerekirse en eski soru ve yanıtlar birlikte atılır. Konuşma dosyası, arka planda görev yürüten ajan veya ekran erişimi yoktur.
+
+
+### 0.4 arayüzü
+
+Görev çubuğunda simge boyutları sabittir. Kullanılabilir yatay alan azaldığında önce klavye ipucu gizlenir ve sığmayan görevler bir menüde toplanır. Xlib, pencere özellikleri okunurken bekleyen olayları kendi kuyruğuna alabilir. Bu durumda dosya tanımlayıcısı yeniden okunabilir olmayabilir. `DesktopWindows.pending()` kuyrukta olay bulursa çubuk GLib ana döngüsünde tek bir ek güncelleme planlar. Kaçırılan bildirimler için 400 ms aralıklarla yalnızca olay kuyruğu kontrol edilir. Değişiklik yokken pencere listesi yeniden okunmaz.
+
+Ask ChatGPT, `Gtk.Stack` içinde karşılama ile yazışma görünümü arasında geçer. `Conversation` metin katmanının altına kullanıcının mesaj balonlarını çizer. Böylece yerel metin seçimi ve satır kaydırma çalışmaya devam eder. Giriş ve gönderme işlemleri sırasında ilerleme göstergesi, küçük ekranlarda sıkıştırılmış karşılama ve performans modunda geçişsiz görünüm kullanılır. Açık ve koyu renk seçimleri panel başlatılırken okunur.
+
+`scripts/render-ui.py` uygulama simgelerini ve karşılama görselini, `scripts/render-art.py` duvar kâğıdı ve Xfwm4 çerçevelerini üretir. PNG ve JPEG dosyaları kalıba hazır konur. Görüntü üretimi kullanıcı oturumunda çalışmaz.

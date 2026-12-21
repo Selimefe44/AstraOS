@@ -1,3 +1,16 @@
+# AstraOS 0.4 performans ölçümü
+
+QEMU TCG ile 4 sanal çekirdek ve 8 GiB RAM ayrılan makinede İngilizce UEFI Live oturumu açıldı. Çözünürlük 1280 × 800 idi. Astra Terminal’de her durum için `astra-qa --seconds 10` bir kez çalıştırıldı.
+
+| Durum | RAM ortancası | CPU ortancası |
+| --- | --- | --- |
+| Terminal açık | 703,1 MiB | %0,5 |
+| Terminal ve Ask ChatGPT giriş ekranı açık | 745,5 MiB | %0,5 |
+
+[Ölçüm ekranı](screenshots/v04-metrics.png) iki komutun çıktısını gösteriyor. Konuk sistemin tamamında saniyede bir örnek alındı. RAM değeri toplam bellekten kullanılabilir bellek çıkarılarak, CPU değeri ise çekirdeklerin toplam işlemci sürelerinden hesaplandı. İki durumda da RAM kullanımı 1 GiB hedefinin altında kaldı. 42,4 MiB farkın tamamı panele atfedilemez. Bu kısa deneme sırasında tarayıcı açılmadı ve canlı mesaj gönderilmedi. Fiziksel donanım, pil tüketimi veya uzun süreli performans için ölçüm yapılmadı.
+
+---
+
 # AstraOS 0.3 performans ölçümü
 
 4 vCPU ve 8 GiB RAM tanımlı QEMU TCG makinesinde UEFI ile İngilizce Live oturumu açıldı. 1280 × 800 çözünürlükte `astra-qa --seconds 10` iki kez çalıştırıldı. Değerler tüm konuk sistemin ortancalarıdır.
