@@ -1,3 +1,20 @@
+# AstraOS 0.4.1 doğrulama raporu
+
+`AstraOS-0.4.1.iso` ([SHA-256 dosyası](build/AstraOS-0.4.1.iso.sha256)) 3.644.325.888 bayttır. SHA-256 değeri `c8f63289d322326c8be948f88a0d66fd0ffa05a0b1f402115b5afe49e10a5e58`. Girdi, doğrulanmış AstraOS 0.1 kalıbıdır. Testler izole bulutta yürütüldü.
+
+- `tests/check-image.py` ile 194 dosya, bağlantılar, izinler, iki önyükleme kaydı ve iki dilde normal ve uyumlu grafik girdileri doğrulandı. Oracle VBoxManage 7.2.24 ile DVD olarak okunan tüm kalıp ve indirme sunucusunun yerel HTTP çıktısı aynı SHA-256 değerini verdi. Son 8 baytı isteyen HTTP isteği de 8 bayt döndürdü.
+- 27 çevrimdışı sohbet testi, dört GRUB yapılandırma testi, dört VirtualBox ekran yardımcısı testi ve dört ağ tanılama testi geçti. `ASTRA_WORKSPACE_ROUNDS=3 bash tests/desktop-suite.sh` başarıyla tamamlandı. Xvfb ve Xfwm4 altında 800 × 600, 1024 × 768 ve 1366 × 768 boyutlarında çubuk ve sohbet paneli sınandı. Ek 1024 × 768 denemeleri dosya, grafik, VTE, bağlam menüleri, gönderim onayı ve örnek verilerle hesap değişimini kapsadı.
+- QEMU TCG BIOS, iki sanal işlemci, 2 GiB RAM, SVGA II 16 MiB, AC97, e1000 ve boş 20 GiB SATA VDI ile [varsayılan uyumlu grafik](docs/screenshots/v041-menu.png) 800 × 600 masaüstünü açtı. [Terminalde](docs/screenshots/v041-qa.png) VBoxClient 7.2.24 çalıştı, PipeWire client.conf bulundu, dpkg --audit çıktı vermedi ve PulseAudio ses sunucusu olarak kaldı. Tek seferlik paket hazırlama servisi VTE ve PipeWire için tek dpkg işlemi kullanır.
+- İlk denemede Calamares stil tablosu eksik olduğundan kapanıyordu. Tablo geri eklendi ve kalıp testine denetim kondu. Son ISO’da [Türkçe karşılama](docs/screenshots/v041-tr.png), konum, klavye ve [disk seçimi](docs/screenshots/v041-disk.png) sayfaları pencere taşımadan kullanılabildi. Kurulum hedefi seçilmedi.
+- Bu BIOS denemesinde masaüstü yaklaşık 10 dakika içinde göründü. Emülasyonda açılışın hızlandığı gösterilemedi. Yaklaşık üç saat sonra kilit ekranı görüldü. Giriş denemesi sırasında bir kez parola hatası alındı. Tekrar denemede duvar kâğıdı geldi, görev çubuğuna dönüş teyit edilmedi. ACPI kapatma sinyalinin ardından Enter gönderilmeden makine kapandı. Bu denemede tepsi takibi kapanışın tamamını kapsamadı.
+- QEMU TCG UEFI, dört sanal işlemci, 8 GiB RAM, standart VGA ve boş 24 GiB sanal disk ile 1280 × 800 masaüstü açıldı. [Terminal açıkken 10 saniyelik ölçümde](docs/screenshots/v041-metrics.png) ortanca RAM 734,8 MiB ve işlemci %0,375 çıktı. Bunlar yalnızca konuk ölçümleridir. Super + L ile kilitlenip Live parolası girildiğinde [açık terminal ve çubuk geri geldi](docs/screenshots/v041-unlock.png).
+- UEFI oturumunda ACPI güç sinyali [kapatma menüsünü](docs/screenshots/v041-power.png) açtı. Shut Down düğmesinden sonra QEMU yaklaşık 23 saniyede, Enter gönderilmeden kapandı. Sinyalden önce başlatılan QMP izlemesinde 43 saniyede 138 kez sorgulanan sanal DVD takılı kaldı. Tepsinin açıldığı gözlenmedi. 0.4’teki 104 saniyelik gözlem başka profildeydi. Süreleri doğrudan karşılaştırmayın.
+- Ağ tanılamasında DNS başarılıydı ancak deb.debian.org için doğrudan TCP bağlantısı “Network is unreachable” hatası verdi. TLS aşamasına ulaşılamadı. Gerçek OpenAI oturumu ve çevrimiçi sohbet sınanmadı.
+
+**Sınırlar.** Buluttaki VirtualBox çekirdek sürücüsü eksik. Gerçek VirtualBox başlatması, otomatik pencere boyutlandırma, fiziksel cihaz, 0.4.1 ile tam disk kurulumu ve kurulum sonrası GRUB sınanmadı. GRUB testleri örnek donanım dizinlerini kullanır. [Kalıcı kurulum ve dosya koruma deneyi](docs/VIRTUALBOX.md) önceki 0.4 sürümüne aittir. Live oturum geçicidir.
+
+---
+
 # AstraOS 0.4 doğrulama raporu
 
 ## Sürüm ve kapsam

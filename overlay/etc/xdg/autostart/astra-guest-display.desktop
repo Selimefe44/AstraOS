@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=AstraOS guest display
+Name[tr]=AstraOS konuk ekranı
+Exec=/usr/local/lib/astra/guest-display
+OnlyShowIn=XFCE;
+Terminal=false
+NoDisplay=true

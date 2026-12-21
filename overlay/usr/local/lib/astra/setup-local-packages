@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+cd /usr/local/share/astra/pipewire
+sha256sum --check --strict SHA256SUMS
+# Only install missing packages from the verified local image on first boot.
+# Keep PulseAudio in charge of sound. No pipewire-pulse replacement.
+vte=../packages/gir1.2-vte-2.91_0.80.1-1_amd64.deb
+echo "0bb93c1e3b864e72a7f8216d66d1127ef44d3e4287502ddc467ebf91ed395bc8  $vte" | sha256sum --check --strict
+for file in "$vte" ./*.deb; do
+    name=${file##*/}
+    state=$(dpkg-query -W -f='${db:Status-Status}' "${name%%_*}" 2>/dev/null || :)
+    if [ "$state" != installed ]; then
+        set -- "$@" "$file"
+    fi
+done
+if [ "$#" -gt 0 ]; then
+    DEBIAN_FRONTEND=noninteractive dpkg --install "$@"
+fi
+test -r /usr/lib/x86_64-linux-gnu/girepository-1.0/Vte-2.91.typelib
+test -r /usr/share/pipewire/client.conf
+mkdir -p /var/lib/astra
+touch /var/lib/astra/local-packages-ready

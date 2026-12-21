@@ -152,8 +152,8 @@ class Shelf:
     def live_info(self, anchor):
         box = self.open(anchor, self.tr('Live session', 'Geçici oturum'), 'live')
         msg = Gtk.Label(xalign=0, label=self.tr(
-            'Files saved here are lost on shutdown. Copy important work to persistent storage first.',
-            'Buraya kaydettiğin dosyalar kapanışta silinir. Önce önemli dosyalarını kalıcı bir yere kopyala.'))
+            'Files saved here are lost on shutdown. Back up your files. After installation, shut down and detach the ISO before starting from the virtual disk.',
+            'Buraya kaydettiğin dosyalar kapanışta silinir. Dosyalarını yedekle. Kurulumdan sonra kapat, ISO’yu çıkar ve sanal diskten başlat.'))
         msg.set_line_wrap(True)
         msg.set_max_width_chars(32)
         box.pack_start(msg, False, False, 4)

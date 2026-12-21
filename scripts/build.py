@@ -48,12 +48,13 @@ def boot_entries():
     entries = [
         ("AstraOS Live - English", "locales=en_US.UTF-8 keyboard-layouts=us"),
         ("AstraOS Live - Turkce", "locales=tr_TR.UTF-8 keyboard-layouts=tr"),
-        ("AstraOS - software graphics", "locales=en_US.UTF-8 nomodeset astra.software=1"),
+        ("AstraOS Live - English (safe graphics)", "locales=en_US.UTF-8 keyboard-layouts=us nomodeset astra.software=1"),
+        ("AstraOS Live - Turkce (uyumlu grafik)", "locales=tr_TR.UTF-8 keyboard-layouts=tr nomodeset astra.software=1"),
     ]
-    grub = "set default=0\nset timeout=3\n"
-    bios = "UI vesamenu.c32\nPROMPT 0\nTIMEOUT 30\nMENU TITLE AstraOS\nDEFAULT live0\n"
+    grub = "set default=0\nset timeout=7\n"
+    bios = "UI vesamenu.c32\nPROMPT 0\nTIMEOUT 70\nMENU TITLE AstraOS\nDEFAULT live2\n"
     for index, (label, options) in enumerate(entries):
-        args = "boot=live components noprompt hostname=astra quiet splash " + options
+        args = "boot=live components noprompt noeject hostname=astra quiet splash " + options
         grub += (f"menuentry '{label}' {{\n linux /live/vmlinuz {args} findiso=${{iso_path}}\n"
                  " initrd /live/initrd.img /live/astra-splash.gz\n}\n")
         bios += (f"LABEL live{index}\n MENU LABEL {label}\n LINUX /live/vmlinuz\n"
@@ -69,6 +70,15 @@ def build(base, output, stage):
     shutil.copytree(PROJECT / "overlay", overlay, symlinks=True,
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     assert digest(next(overlay.glob("usr/local/share/astra/packages/gir1.2-vte*.deb"))) == VTE_HASH
+    if digest(overlay / "usr/local/bin/VBoxClient") != "a966b08947f7a0ae7198facfa82ae81a90d24fae8754a37ef7eb7e3e8adcef7e":
+        raise ValueError("Incorrect Debian VirtualBox display client")
+    pw = overlay / "usr/local/share/astra/pipewire"
+    if digest(pw / "SHA256SUMS") != "7d48b1419a7d770abdc0914a0716b76dee4a548071521dc0493dad53470db74f":
+        raise ValueError("Unexpected PipeWire package manifest")
+    packages = {name: checksum for checksum, name in
+                (line.split() for line in (pw / "SHA256SUMS").read_text().splitlines())}
+    if packages != {file.name: digest(file) for file in pw.glob("*.deb")}:
+        raise ValueError("PipeWire packages do not match the manifest")
     if not (overlay / "etc/calamares/modules/unpackfs.conf").is_file():
         raise ValueError("Missing installer layer configuration")
     for path in [overlay, *sorted(overlay.rglob("*"))]:
@@ -82,7 +92,7 @@ def build(base, output, stage):
         maps[name] = path
     for name, content in boot_entries().items():
         mapped(name, content.encode())
-    mapped(".disk/info", b"AstraOS 0.4 amd64 Live and Installer\n")
+    mapped(".disk/info", b"AstraOS 0.4.1 amd64 Live and Installer\n")
     theme = "usr/share/plymouth/themes/astra"
     files = {str(p.relative_to(overlay)): p.read_bytes() for p in (overlay / theme).iterdir() if p.is_file()}
     files["etc/plymouth/plymouthd.conf"] = (overlay / "etc/plymouth/plymouthd.conf").read_bytes()
@@ -111,7 +121,7 @@ def build(base, output, stage):
                 records["./" + target] = digest(local, algorithm)
         mapped(name, "".join(f"{records[p]}  {p}\n" for p in sorted(records)).encode())
     args = ["xorriso", "-indev", "stdio:" + str(base), "-outdev", "stdio:" + str(output), "-boot_image", "any", "replay",
-            "-volid", "AstraOS_0_4", "-publisher", "AstraOS", "-application_id", "AstraOS Live",
+            "-volid", "AstraOS_0_4_1", "-publisher", "AstraOS", "-application_id", "AstraOS Live",
             "-volume_date", "uuid", "2026112100000000"]
     if base_hash == BASE_HASH:
         args += ["-rm_r", "/install", "/pool-udeb", "--"]

@@ -1,3 +1,15 @@
+# AstraOS 0.4.1 · VirtualBox
+
+**Live kullanacaksanız ISO’yu takılı bırakın.** Kurulu sistemi kullanacaksanız kurulumun başarıyla bittiğini doğrulayıp sanal makineyi kapatın. Yalnızca optik sürücüden ISO’yu çıkarın ve SATA’daki VDI’yi bağlı bırakın. Live oturum geçicidir. Yeni ISO, eski kurulumları kendiliğinden güncellemez ve geçmiş Live dosyalarını geri getirmez.
+
+- BIOS’ta uyumlu grafik varsayılan. Türkçe için açılıştaki dördüncü seçeneği kullanın. UEFI’de normal grafik varsayılan. Uyumlu grafik çözünürlüğü kısıtlayabilir.
+- [Türkçe kurucu](screenshots/v041-tr.png) ve [disk seçimi](screenshots/v041-disk.png) 800 × 600 ekrana sığdı. Beklediğiniz boş sanal diski görmüyorsanız kurulumu iptal edin.
+- [VBoxClient](VBOX-GUEST.md) ekran ayarlaması için eklendi. Konukta otomatik yeniden boyutlandırma, ortak pano ve dosya paylaşımı sınanmadı.
+- `python3 tests/vm.py start runs/svga --iso build/AstraOS-0.4.1.iso --profile 2x2-svga --firmware bios` komutu boş 20 GiB VDI ile QEMU SVGA II deneyi başlatır. Oracle VMSVGA ayrı bir uygulamadır.
+- [0.4.1 test sonuçları](../TEST_REPORT.md) ile aşağıdaki 0.4 sonuçlarını ayrı değerlendirin. 0.4.1’in ISO okuması Oracle aracıyla, işletim sistemi açılışı QEMU ile sınandı. Tam kurulum ve dosya kalıcılığı deneyi 0.4’e aittir.
+
+---
+
 # AstraOS 0.4 · VirtualBox uyumluluk testleri
 
 **Kurulu sistemde Test.txt tam kapatma ve yeniden başlatmadan sonra korundu.** Bu sonuç QEMU’da 20 GiB SATA VDI ile alındı. Oracle VirtualBox’ın kendi araçları ISO’yu eksiksiz okudu. Buluttaki sürücü ve çalıştırma kısıtları yüzünden VirtualBox içinde açılış doğrulanamadı. Tüm işlemler izole bulutta ve boş deneme diskleriyle yapıldı. Fiziksel sürücü bağlanmadı.

@@ -1,0 +1,96 @@
+#!/usr/bin/python3
+"""One-shot X11 setup for a VirtualBox guest. Never enable sharing services."""
+import os
+from pathlib import Path
+import re
+import subprocess
+
+CLIENT = Path("/usr/bin/VBoxClient")
+BUNDLED = Path("/usr/local/bin/VBoxClient")
+
+
+def command(*args):
+    try:
+        return subprocess.check_output(args, text=True, timeout=5,
+                                       stderr=subprocess.STDOUT, env=dict(os.environ, LC_ALL="C"))
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        return ""
+
+
+def virtualbox():
+    # systemd identifies VirtualBox as "oracle". The DMI fallback also
+    # covers guests exposing a paravirtualized CPU vendor.
+    if command("/usr/bin/systemd-detect-virt", "--vm").strip() == "oracle":
+        return True
+    try:
+        return Path("/sys/class/dmi/id/product_name").read_text().strip() == "VirtualBox"
+    except OSError:
+        return False
+
+
+def compact_mode(query):
+    """Return a mode only for a single small, active virtual display."""
+    outputs = re.findall(r"^(\S+) connected(?: primary)?(.*)$", query, re.M)
+    if len(outputs) != 1:
+        return None
+    name, state = outputs[0]
+    match = re.match(r" (\d+)x(\d+)\+0\+0 \(", state)
+    if not match or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", name):
+        return None
+    width, height = map(int, match.groups())
+    if width > 1024 or height > 600:
+        return None
+    lines = ("\n" + query).split("\n" + name + " connected", 1)
+    if len(lines) != 2:
+        return None
+    modes = set()
+    for line in lines[1].splitlines()[1:]:
+        if not line.startswith(" "):
+            break
+        if line.strip():
+            modes.add(line.split()[0])
+    for mode in ("1280x800", "1024x768"):
+        if mode in modes:
+            return name, mode
+    return None
+
+
+def managed():
+    # Downstream packages normally take care of starting the correct client.
+    # Respect user overrides (including Hidden=true) as well.
+    user = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    for base in (user, Path("/etc/xdg")):
+        if any("vbox" in p.name.lower() for p in (base / "autostart").glob("*.desktop")):
+            return True
+    return any(Path("/etc/X11/Xsession.d").glob("*[Vv][Bb]ox*"))
+
+
+def main():
+    if os.environ.get("XDG_SESSION_DESKTOP") != "astra" or not re.fullmatch(
+            r":\d+(?:\.\d+)?", os.environ.get("DISPLAY", "")):
+        return
+    if not virtualbox():
+        return
+    client = CLIENT if CLIENT.is_file() else BUNDLED
+    if client.is_file():
+        if managed():
+            return
+        options = command(str(client), "--help")
+        for flag in ("--vmsvga-x11", "--vmsvga"):
+            if re.search(re.escape(flag) + r"(?![\w-])", options):
+                command(str(client), flag)
+                break
+    # Avoid replacing a stored display profile, even in a persistent Live session.
+    config = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    if (config / "xfce4/xfconf/xfce-perchannel-xml/displays.xml").exists():
+        return
+    if "boot=live" not in Path("/proc/cmdline").read_text().split():
+        return
+    target = compact_mode(command("/usr/bin/xrandr", "--query"))
+    if target:
+        output, mode = target
+        command("/usr/bin/xrandr", "--output", output, "--mode", mode)
+
+
+if __name__ == "__main__":
+    main()

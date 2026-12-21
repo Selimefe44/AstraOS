@@ -1,0 +1,2 @@
+# The active local seat may open the unprivileged VirtualBox user interface.
+KERNEL=="vboxuser", TAG+="uaccess"

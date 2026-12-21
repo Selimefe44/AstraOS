@@ -1,9 +1,0 @@
-[Unit]
-Description=Register the Astra terminal GTK bindings from local media
-Before=display-manager.service
-After=local-fs.target
-ConditionPathExists=!/usr/lib/x86_64-linux-gnu/girepository-1.0/Vte-2.91.typelib
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/dpkg --install /usr/local/share/astra/packages/gir1.2-vte-2.91_0.80.1-1_amd64.deb

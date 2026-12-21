@@ -53,3 +53,7 @@ Kare süresi ve giriş gecikmesi için fiziksel ölçüm alınmadı. TCG altınd
 | [UEFI, 4 çekirdek, 8 GiB](screenshots/final-uefi-after4h.png) | 706,0 MiB | %0,375 | 734,8 MiB | %0,5 |
 
 Her hücre 10 saniyelik ölçümün ortancasıdır. İki makine aynı ISO ile aynı anda açık kaldı. İkinci ölçüm ekran kilidi açıldıktan sonra yapıldı. İlk ve son örneklerin tamamı 1 GB hedefinin altında kaldı. Bu iki örnek aradaki en yüksek kullanım için bir sınır vermez. Gerçek bilgisayar performansı, kullanılan ekran kartına ve sürücülere göre değişebilir.
+
+## 0.4.1
+
+QEMU TCG, 4 vCPU, 8 GiB RAM ve UEFI ile Live masaüstünde terminal açıkken 10 saniyelik örneklerin ortancası 734,8 MiB RAM ve %0,375 CPU idi. [Ölçüm](screenshots/v041-metrics.png) konuk sistemin içindendir. 2 GiB BIOS profilinde masaüstü yaklaşık 10 dakika, 8 GiB UEFI’de yaklaşık 11,5 dakika sonra görüldü. Yazılımsal emülasyon, paylaşılmış bulut kaynakları ve ilk oturumun paket hazırlığı bu süreleri etkiler. Gerçek laptop veya VirtualBox için süre tahmini yapılamaz.

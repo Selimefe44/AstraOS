@@ -1,0 +1,158 @@
+This package was debianized by Daniel Baumann <daniel@debian.org> on
+Mon, 15 Jan 2007 14:33:00 +0100.
+
+It was downloaded from <https://www.virtualbox.org/>.
+
+This package is not part of the Debian operating system.
+It is in the "contrib" area of the Debian archive because it requires a
+non-free compiler (Open Watcom) to build the BIOS.
+Upstream provides pre-built BIOS images which is used instead.
+
+Upstream Author: Oracle Corporation
+
+Copyright:
+
+    Copyright (C) 2004-2026 Oracle Corporation
+
+    VirtualBox contains portions of QEMU which is governed by the licenses in and and
+    Copyright (C) 2003-2005 Fabrice Bellard; Copyright (C) 2004-2005 Vassili Karpov (malc);
+    Copyright (c) 2004 Antony T Curtis; Copyright (C) 2003 Jocelyn Mayer
+
+    VirtualBox contains code which is governed by the license in and
+    Copyright 2004 by the Massachusetts Institute of Technology.
+
+    VirtualBox contains code of the BOCHS VGA BIOS which is governed by the license in and
+    Copyright (C) 2001, 2002 the LGPL VGABios developers Team.
+
+    VirtualBox contains code of the BOCHS ROM BIOS which is governed by the license in and
+    Copyright (C) 2002 MandrakeSoft S.A.; Copyright (C) 2004 Fabrice Bellard; Copyright (C) 2005 Struan Bartlett.
+
+    VirtualBox contains the zlib library which is governed by the license in and
+    Copyright (C) 1995-2003 Jean-loup Gailly and Mark Adler.
+
+    VirtualBox may contain OpenSSL which is governed by the license in and
+    Copyright (C) 1995-1998 Eric Young (eay@cryptsoft.com). This product includes software written by Tim Hudson (tjh@cryptsoft.com).
+
+    VirtualBox may contain NSPR and XPCOM which is governed by the license in and
+    Copyright (C) The Authors.
+
+    VirtualBox contains Slirp which is governed by the license in and was written by Danny Gasparovski.
+    Copyright (C) 1995, 1996 All Rights Reserved.
+
+    VirtualBox contains liblzf which is governed by the license in and
+    Copyright (C) 2000-2005 Marc Alexander Lehmann <schmorp@schmorp.de>
+
+    VirtualBox may ship with a modified copy of rdesktop which is governed by the license in and
+    Copyright (C) Matthew Chapman and others.
+
+    VirtualBox may ship with a copy of kchmviewer which is governed by the license in and
+    Copyright (C) George Yunaev and others.
+
+    VirtualBox may contain Etherboot which is governed by the license in with the exception that
+    aggregating Etherboot with another work does not require the other work to be released under
+    the same license (see http://etherboot.sourceforge.net/clinks.html). Etherboot is
+    Copyright (C) Etherboot team.
+
+    VirtualBox contains code from Wine which is governed by the license in and
+    Copyright 1993 Bob Amstadt, Copyright 1996 Albrecht Kleine, Copyright 1997 David Faure,
+    Copyright 1998 Morten Welinder, Copyright 1998 Ulrich Weigand, Copyright 1999 Ove Koven
+
+    VirtualBox contains code from lwIP which is governed by the license in and
+    Copyright (C) 2001, 2002 Swedish Institute of Computer Science.
+
+    VirtualBox contains libxml which is governed by the license in the section called "libxml license" and
+    Copyright (C) 1998-2003 Daniel Veillard.
+
+    VirtualBox contains libxslt which is governed by the license in the section called "libxslt licenses" and
+    Copyright (C) 2001-2002 Daniel Veillard and Copyright (C) 2001-2002 Thomas Broyer, Charlie Bozeman and
+    Daniel Veillard.
+
+    VirtualBox contains code from the gSOAP XML web services tools, which are licensed under the
+    license in the section called "gSOAP Public License Version 1.3a" and
+    Copyright (C) 2000-2007, Robert van Engelen, Genivia Inc., and others.
+
+    VirtualBox ships with the application tunctl (shipped as VBoxTunctl) from the User-mode Linux
+    suite which is governed by the license in and
+    Copyright (C) 2002 Jeff Dike.
+
+    VirtualBox contains code from Chromium, an OpenGL implementation, which is goverened by the
+    licenses in the section called "Chromium licenses" and
+    Copyright (C) Stanford University, The Regents of the University of California, Red Hat, and others.
+
+    VirtualBox contains libcurl which is governed by the license in the section called "curl license" and
+    Copyright (C) 1996-2009, Daniel Stenberg.
+
+    VirtualBox contains dnsproxy which is governed by the license in the section called "MIT License" and
+    Copyright (c) 2003, 2004, 2005 Armin Wolfermann.
+
+    VirtualBox may contain iniparser which is governed by the license in the section called "MIT License" and
+    Copyright (c) 2000-2008 by Nicolas Devillard.
+
+    VirtualBox contains some code from libgd which is governed by the license in the section
+    called "libgd license" and
+    Copyright 2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007 Pierre-Alain Joye (pierre@libgd.org).
+
+    VirtualBox contains code from the EFI Development Kit II which is governed by the license in
+    the section called "BSD license from Intel" and
+    Copyright (c) 2004-2014, Intel Corporation.
+
+    VirtualBox contains libjpeg which is governed by the license in the section called "libjpeg License" and
+    Copyright (C) 1991-2010, Thomas G. Lane, Guido Vollbeding.
+
+    VirtualBox may contain x86 SIMD extension for IJG JPEG library which is governed by the
+    license in the section called "x86 SIMD extension for IJG JPEG library license" and
+    Copyright 2009 Pierre Ossman <ossman@cendio.se> for Cendio AB;
+    Copyright 2010 D. R. Commander; Copyright (C) 1999-2006, MIYASAKA Masaru.
+
+
+License:
+
+COPYING file for VirtualBox versions 7.0 and later versions that include this
+file
+
+Preliminary notes:
+
+1) The majority of the code in the VirtualBox base package is licensed under
+the GNU General Public License, version 3 (GPL).  VirtualBox contains many
+components developed by Oracle and various third parties. The license for
+each component is located in the licensing documentation and/or in the
+component's source code.
+
+2) As an exception to the reciprocal license obligations of the GPL listed
+below, you may use any VirtualBox header file that is marked by Oracle as
+licensed under both the GPL and the Common Development and Distribution
+License version 1.0 (CDDL) to invoke the unmodified VirtualBox libraries. In
+other words, calling such a multi-licensed interface by dynamically linking
+to the unmodified VirtualBox libraries is considered a normal use of
+VirtualBox and does not turn the calling code into a derived work of
+VirtualBox. In particular, this applies to code that wants to extend
+VirtualBox by way of the Extension Pack mechanism declared in the ExtPack.h
+header file.
+
+3) Whoever creates or distributes a derived work based on VirtualBox is not
+obligated to grant the above exceptions for such a version. The GPL permits
+you to release a modified version without the above exception; in addition,
+Oracle hereby also allows you to release a modified version which carries
+forward these exceptions.
+
+
+Oracle America, Inc.
+
+---
+
+The full text of the GNU General Public License version 3 is available in `/usr/share/common-licenses/GPL-3`.
+
+______________
+
+COPYING file last revised:  July 22, 2022
+
+The Debian packaging is copyright 2007-2026,
+ Patrick Winnertz <patrick.winnertz@skolelinux.org>,
+ Daniel Baumann <daniel@debian.org>,
+ Philipp Hug <debian@hug.cx>,
+ Michael Meskes <meskes@debian.org>,
+ Felix Geyer <fgeyer@debian.org>,
+ Ritesh Raj Sarraf <rrs@debian.org>,
+ Gianfranco Costamagna <locutusofborg@debian.org>
+ and is licensed under the GPL-2+,
+see `/usr/share/common-licenses/GPL-2'.

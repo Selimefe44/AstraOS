@@ -2,11 +2,15 @@
 """Local guest QA. Run in an AstraOS test session; results are printed to stdout."""
 import argparse
 import datetime
+import errno
+import http.client
 import json
 import os
 from pathlib import Path
 import platform
 import shutil
+import socket
+import ssl
 import statistics
 import subprocess
 import sys
@@ -17,7 +21,8 @@ import uuid
 
 
 def cpu_ticks():
-    fields = [int(item) for item in Path("/proc/stat").open().readline().split()[1:9]]
+    with Path("/proc/stat").open() as stat:
+        fields = [int(item) for item in stat.readline().split()[1:9]]
     return sum(fields), fields[3] + fields[4]
 
 
@@ -62,6 +67,49 @@ def marker(mode):
     return {"marker": record["marker"], "changed_boot": record["boot"] != boot, "path": str(path)}
 
 
+def network_probe():
+    """Report the failing step on the configured HTTPS route, without exposing URLs or credentials."""
+    host = "deb.debian.org"
+    proxy = bool(urllib.request.getproxies().get("https") and not urllib.request.proxy_bypass(host))
+    result = {"network_route": "proxy" if proxy else "direct",
+              "network_dns": None, "network_tcp": None, "network_tls": None}
+
+    def fail(stage, reason):
+        result.update(network_failure_stage=stage, network_error=reason)
+        return result
+
+    # Infer the stages from one HEAD operation. Separate direct probes could
+    # bypass a configured proxy. Leave stages null when the evidence is partial.
+    request = urllib.request.Request("https://" + host + "/debian/", method="HEAD")
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            result.update(network_dns=True, network_tcp=True, network_tls=True,
+                          network_https=response.status)
+    except urllib.error.HTTPError as error:
+        error.close()
+        result.update(network_dns=True, network_tcp=True, network_tls=True,
+                      network_https=error.code)
+        return fail("http", f"HTTP {error.code}")
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        cause = getattr(error, "reason", error)
+        if isinstance(cause, socket.gaierror):
+            result["network_dns"] = False
+            return fail("dns", "Host lookup failed")
+        if isinstance(cause, ssl.SSLError):
+            result.update(network_dns=True, network_tcp=True, network_tls=False)
+            if isinstance(cause, ssl.SSLCertVerificationError):
+                return fail("tls", "Certificate verification failed")
+            return fail("tls", "TLS negotiation failed")
+        if isinstance(cause, OSError) and cause.errno in (
+                errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ECONNREFUSED):
+            result.update(network_dns=True, network_tcp=False)
+            return fail("tcp", os.strerror(cause.errno))
+        if isinstance(cause, TimeoutError):
+            return fail("unknown", "HTTPS request timed out")
+        return fail("unknown", "HTTPS request failed")
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seconds", type=int, default=10)
@@ -82,12 +130,7 @@ def main():
             result = subprocess.run(["systemctl", "is-active", service], capture_output=True, text=True, timeout=10)
             info[service] = result.stdout.strip()
     if args.network:
-        try:
-            request = urllib.request.Request("https://deb.debian.org/debian/", method="HEAD")
-            with urllib.request.urlopen(request, timeout=15) as response:
-                info["network_https"] = response.status
-        except (OSError, urllib.error.URLError) as error:
-            info["network_error"] = str(error)
+        info.update(network_probe())
     if args.marker:
         try:
             info["persistence"] = marker(args.marker)

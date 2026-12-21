@@ -21,7 +21,7 @@ import subprocess
 import sys
 import time
 
-PROFILES = {"2x4": (2, 4096), "4x8": (4, 8192)}
+PROFILES = {"2x2-svga": (2, 2048), "2x4": (2, 4096), "4x8": (4, 8192)}
 PREFIX = os.environ.get("ASTRA_QEMU_PREFIX")
 ROOT = Path(PREFIX).resolve() if PREFIX else Path("/")
 
@@ -75,10 +75,10 @@ class Monitor:
                 return response["return"]
 
 
-def regular_disk(run):
-    disk = plain_file(run / "test.qcow2")
+def regular_disk(run, fmt="qcow2"):
+    disk = plain_file(run / ("test." + fmt))
     info = json.loads(subprocess.check_output(
-        [binary("qemu-img"), "info", "-f", "qcow2", "--output=json", str(disk)], env=tool_env()))
+        [binary("qemu-img"), "info", "-f", fmt, "--output=json", str(disk)], env=tool_env()))
     if info.get("backing-filename") or info.get("format-specific", {}).get("data", {}).get("data-file"):
         raise ValueError("Refusing a disk referencing another file")
     return disk
@@ -97,7 +97,8 @@ def start(args, run):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if init:
             config = {"profile": args.profile or "2x4", "firmware": args.firmware or "bios"}
-            subprocess.run([binary("qemu-img"), "create", "-f", "qcow2", str(run / "test.qcow2"), "24G"],
+            fmt, capacity = ("vdi", "20G") if config["profile"] == "2x2-svga" else ("qcow2", "24G")
+            subprocess.run([binary("qemu-img"), "create", "-f", fmt, str(run / ("test." + fmt)), capacity],
                            env=tool_env(), check=True)
             if config["firmware"] == "uefi":
                 shutil.copyfile(plain_file(ROOT / "usr/share/OVMF/OVMF_VARS_4M.fd"), run / "nvram.fd")
@@ -112,16 +113,27 @@ def start(args, run):
                     raise ValueError("Machine is already running")
             except ConnectionRefusedError:
                 (run / "qmp.sock").unlink()
-        disk = regular_disk(run)
+        svga = config["profile"] == "2x2-svga"
+        disk = regular_disk(run, "vdi" if svga else "qcow2")
         cpus, memory = PROFILES[config["profile"]]
         # Relative paths below are resolved only against the private run directory.
         command = [binary("qemu-system-x86_64"), "-nodefaults", "-no-user-config",
-                   "-machine", "q35,accel=tcg", "-cpu", "max", "-smp", f"cores={cpus},sockets=1,threads=1",
-                   "-m", str(memory), "-display", "none", "-vga", "std", "-device", "qemu-xhci",
-                   "-device", "usb-tablet", "-netdev", "user,id=net0", "-device", "e1000e,netdev=net0,romfile=",
-                   "-audio", "driver=none,model=hda", "-serial", "file:serial.log",
-                   "-qmp", "unix:qmp.sock,server=on,wait=off",
-                   "-drive", f"file={disk.name},format=qcow2,if=virtio"]
+                   "-machine", ("pc" if svga else "q35") + ",accel=tcg", "-cpu", "max",
+                   "-smp", f"cores={cpus},sockets=1,threads=1", "-m", str(memory),
+                   "-display", "none", "-serial", "file:serial.log", "-netdev", "user,id=net0",
+                   "-qmp", "unix:qmp.sock,server=on,wait=off"]
+        if svga:
+            # QEMU SVGA II is a separate implementation from VirtualBox VMSVGA.
+            command += ["-device", "vmware-svga,vgamem_mb=16", "-device", "pci-ohci,id=usb1",
+                        "-device", "usb-ehci,id=usb2", "-device", "usb-tablet,bus=usb1.0",
+                        "-device", "e1000,netdev=net0,romfile=", "-audiodev", "none,id=aud",
+                        "-device", "AC97,audiodev=aud", "-device", "ahci,id=sata",
+                        "-drive", f"file={disk.name},format=vdi,if=none,id=hd",
+                        "-device", "ide-hd,drive=hd,bus=sata.0"]
+        else:
+            command += ["-vga", "std", "-device", "qemu-xhci", "-device", "usb-tablet",
+                        "-device", "e1000e,netdev=net0,romfile=", "-audio", "driver=none,model=hda",
+                        "-drive", f"file={disk.name},format=qcow2,if=virtio"]
         if PREFIX:
             command += ["-L", str(ROOT / "usr/share/qemu")]
         if config["firmware"] == "uefi":

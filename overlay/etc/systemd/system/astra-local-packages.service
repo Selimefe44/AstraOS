@@ -1,0 +1,9 @@
+[Unit]
+Description=Prepare AstraOS terminal and portal packages from local media
+Before=display-manager.service
+After=local-fs.target
+ConditionPathExists=!/var/lib/astra/local-packages-ready
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/astra/setup-local-packages

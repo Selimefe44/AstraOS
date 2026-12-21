@@ -1,4 +1,4 @@
-# AstraOS 0.4 mimarisi
+# AstraOS 0.4.1 mimarisi
 
 ## Taban ve donanım
 
@@ -10,7 +10,7 @@ Debian 13.8 amd64 Live XFCE, 6.12.117 çekirdeğiyle birlikte GRUB EFI, ISOLINUX
 
 scripts/build.py, taban SHA-256 değerini denetler ve ikinci bir SquashFS katmanı üretir. live-boot, filesystem.squashfs ve zz-astra.squashfs katmanlarını salt okunur bağlar. Değişiklikler geçici üst katmana gider. ISOLINUX ve GRUB, çekirdeğe ilk initramfs ile birlikte AstraOS Plymouth temasını taşıyan ek bir cpio arşivi verir. Yazılım çizimi seçeneği nomodeset, LIBGL_ALWAYS_SOFTWARE ve GTK 4 için Cairo kullanır. Her sürücüde aynı çözünürlük sağlanamayabilir.
 
-Calamares, unpackfs ile iki katmanı sırasıyla kurar. Hedef yapılandırma LightDM için astra oturumunu seçer. Çevrimdışı paket havuzu korunur. Ayrı Debian metin kurucusu ve pool-udeb kalıba alınmaz. VTE için sürümü sabitlenmiş yerel Debian bağlayıcısını astra-vte.service ilk uygun açılışta dpkg ile kaydeder. Bu işlem yalnızca konuk sistemde gerçekleşir.
+Calamares, unpackfs ile iki katmanı sırasıyla kurar. Hedef yapılandırma LightDM için astra oturumunu seçer. Çevrimdışı paket havuzu korunur. Ayrı Debian metin kurucusu ve pool-udeb kalıba alınmaz. VTE için sürümü sabitlenmiş yerel Debian bağlayıcısını astra-local-packages.service ilk uygun açılışta dpkg ile kaydeder. Bu işlem yalnızca konuk sistemde gerçekleşir.
 
 ## Yerel masaüstü
 
@@ -47,3 +47,11 @@ Görev çubuğunda simge boyutları sabittir. Kullanılabilir yatay alan azaldı
 Ask ChatGPT, `Gtk.Stack` içinde karşılama ile yazışma görünümü arasında geçer. `Conversation` metin katmanının altına kullanıcının mesaj balonlarını çizer. Böylece yerel metin seçimi ve satır kaydırma çalışmaya devam eder. Giriş ve gönderme işlemleri sırasında ilerleme göstergesi, küçük ekranlarda sıkıştırılmış karşılama ve performans modunda geçişsiz görünüm kullanılır. Açık ve koyu renk seçimleri panel başlatılırken okunur.
 
 `scripts/render-ui.py` uygulama simgelerini ve karşılama görselini, `scripts/render-art.py` duvar kâğıdı ve Xfwm4 çerçevelerini üretir. PNG ve JPEG dosyaları kalıba hazır konur. Görüntü üretimi kullanıcı oturumunda çalışmaz.
+
+### 0.4.1 ile gelen sanal makine ayarları
+
+BIOS için ISOLINUX varsayılanı `live2` (nomodeset), UEFI için GRUB varsayılanı ilk normal girdidir. Her ikisinde de İngilizce ve Türkçe için ayrı uyumlu grafik seçenekleri vardır. Live girdilerindeki `noprompt noeject` kapanışta sanal CD’nin kendiliğinden ayrılmasını önlemeyi amaçlar. Kurulumdan sonra sanal CD elle çıkarılır. Calamares tam ekran açılır ve yan sütunu gizler. Kurulu sistemde GRUB menü adı yalnızca grub-mkconfig içinde değişir. Debian’ın EFI dizini korunur. Kurulu sistem için yazılımsal görüntüleme yalnızca QEMU ve 15ad:0405 birlikte saptandığında eklenir.
+
+[VirtualBox ekran yardımcısı](docs/VBOX-GUEST.md) yerel X11 oturumuna özeldir. PipeWire’ın portal için gereken istemci ayarı, kullanıcı oturumundan önce konuk içindeki astra-local-packages.service tarafından dokuz yerel paketten sağlanır. Kurulum eksik paketlerle sınırlıdır. Başarılı kurulum işareti `/var/lib/astra/local-packages-ready`. Ses sunucusu PulseAudio olarak kalır. Paket listesi ve sağlama değerleri derlemede denetlenir.
+
+`astra-qa --network` seçilirse deb.debian.org için bir HTTPS HEAD isteği başlatılır. Vekil sunucu ayarları korunur. Çıktıda DNS, TCP ve TLS durumları ile biliniyorsa hata aşaması yer alır. Saptanamayan aşamalar boş kalır. Test bir ChatGPT oturumu açmaz.
